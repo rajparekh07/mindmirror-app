@@ -414,6 +414,13 @@ impl Editor {
         true
     }
 
+    /// Out of any cell, the caret at the end of the note.
+    pub fn caret_to_end(&mut self) {
+        self.leave_table();
+        self.doc.set_caret(self.doc.text.len());
+        self.doc.focused = true;
+    }
+
     /// Escape in a cell: back to the note, the caret just after the table.
     pub fn leave_table(&mut self) -> bool {
         let Some(at) = self.cell.at else {

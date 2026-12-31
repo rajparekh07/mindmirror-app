@@ -87,7 +87,7 @@ impl State {
                 // Notes typed earlier while no folder could open come in now.
                 let recovered = self.recover_unsaved();
                 if std::mem::take(&mut self.first_launch) && new_folder {
-                    self.focus_note = self.add_guide(&problems);
+                    self.focus_note |= self.add_guide(&problems);
                 }
                 self.reopen_note();
                 self.refresh_trash_count();

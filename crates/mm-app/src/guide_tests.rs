@@ -93,7 +93,7 @@ fn an_empty_folder_gets_the_guide_and_only_once() {
     s.quit();
     let s = mac.launch();
     assert_eq!(titles(&s), ["Set up mindmirror"]);
-    assert!(!s.focus_note);
+
     assert_eq!(mac.files(), [FILE]);
 }
 
@@ -134,7 +134,10 @@ fn someone_with_notes_gets_no_guide() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, text).unwrap();
         let s = mac.launch();
-        assert!(!s.focus_note, "{name}");
+        assert!(
+            s.notes.iter().all(|n| n.title() != "Set up mindmirror"),
+            "{name}"
+        );
         assert!(!mac.notes().join(FILE).exists(), "{name}");
     }
 }

@@ -399,8 +399,13 @@ impl State {
         let now = Instant::now();
         let mut changed = self.open_disk();
         changed |= self.pick_up_settings(now, false);
-        if std::mem::take(&mut self.focus_note) {
-            // As a new note opens ready to type in.
+        if std::mem::take(&mut self.focus_note) && !self.prefs.open && self.text_shown() {
+            // As a new note opens ready to type in. The setup guide and a note opened again
+            // after an update have their caret already; in any other, typing goes on at the end.
+            let editor = &mut self.notes.open_mut().editor;
+            if !editor.doc.focused {
+                editor.caret_to_end();
+            }
             tx.focus("note", false);
         }
         changed |= self.trash.keep_read_only();
@@ -569,6 +574,20 @@ fn back_to_note(s: &mut State, tx: &mut Tx) {
     tx.focus("note", false);
 }
 
+/// A click on the empty page under the note's text puts the caret at the end of the note, as in
+/// Notes. Beside the text, or above it, nothing changes.
+fn press_page(_: &mut State, tx: &mut Tx) {
+    let Some(at) = tx.press_point() else {
+        return;
+    };
+    tx.read_layout("note", move |s: &mut State, note, tx: &mut Tx| {
+        if note.is_some_and(|[_, y, _, h]| at.window_y >= y + h) {
+            editor_of(s).caret_to_end();
+            back_to_note(s, tx);
+        }
+    });
+}
+
 const ACTIONS: Actions<State> = Actions {
     toggle_sidebar: |s, _| s.toggle_sidebar(),
     new_note: |s, tx| {
@@ -592,6 +611,7 @@ const ACTIONS: Actions<State> = Actions {
         s.delete_note(id);
     },
     row_menu: trash_view::note_menu,
+    press_page,
     magnify: |s, ev, _| s.magnify(ev),
     show_trash: |s, shown, tx| {
         s.show_trash(shown);
