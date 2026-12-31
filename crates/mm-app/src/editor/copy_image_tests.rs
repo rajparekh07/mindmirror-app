@@ -367,3 +367,60 @@ fn a_picture_shown_twice_selects_the_one_clicked() {
         polled_frames(&mut rt);
     }
 }
+
+/// Presses at `from`, drags to `to` in steps and lets go.
+fn drag(rt: &mut Runtime<State>, from: (f32, f32), to: (f32, f32)) {
+    rt.pointer_move(from.0, from.1);
+    rt.pointer_down(from.0, from.1);
+    polled_frames(rt);
+    for n in 1..=4 {
+        let t = n as f32 / 4.0;
+        rt.pointer_move(from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+        polled_frames(rt);
+    }
+    rt.pointer_up(to.0, to.1);
+    polled_frames(rt);
+}
+
+#[test]
+fn a_drag_down_from_a_picture_selects_the_text_below() {
+    let dir = Folder::new();
+    let png = landscape_png(300, 100);
+    let text = "Trip\n{0}\nafter\nand more\n";
+    dir.note("Trip", text, &[("sea.png", &png)]);
+    let (mut rt, clip) = app(&dir.0, "Trip", false);
+    let from = picture(&rt, 0);
+    let doc = &rt.state.notes.open().editor.doc;
+    let (after, more) = (doc.text.find("after"), doc.text.find("and more"));
+    let line = rt.text_line("note", more.unwrap()).unwrap().rect;
+    drag(&mut rt, from, (line[0] + 400.0, line[1] + line[3] / 2.0));
+    let ed = &rt.state.notes.open().editor;
+    let (a, b) = ed.doc.range();
+    assert!(a <= after.unwrap() && b == more.unwrap() + "and more".len());
+    assert_eq!(ed.selected_picture(), None);
+    command(&mut rt, 'c');
+    let copied = clip.content().unwrap().text().to_owned();
+    assert!(copied.contains("after\nand more"), "{copied:?}");
+}
+
+#[test]
+fn a_click_that_moves_a_little_still_selects_the_picture() {
+    let dir = Folder::new();
+    let png = landscape_png(300, 100);
+    dir.note("Trip", "Trip\n{0}\nafter\n", &[("sea.png", &png)]);
+    let (mut rt, _clip) = app(&dir.0, "Trip", false);
+    let (x, y) = picture(&rt, 0);
+    let selected = |rt: &Runtime<State>| {
+        let ed = &rt.state.notes.open().editor;
+        ed.selected_picture().map(|(_, id)| id.to_owned())
+    };
+    let sea = Some("img:Trip.assets/sea.png".to_owned());
+    drag(&mut rt, (x, y), (x + 2.0, y + 2.0));
+    assert_eq!(selected(&rt), sea);
+    // And once more on the picture that's selected already, then twice in a row.
+    drag(&mut rt, (x, y), (x + 1.0, y));
+    assert_eq!(selected(&rt), sea);
+    click(&mut rt, (x, y));
+    click(&mut rt, (x, y));
+    assert_eq!(selected(&rt), sea);
+}
