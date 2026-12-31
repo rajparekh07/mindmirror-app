@@ -177,7 +177,8 @@ pub fn button<S: 'static>(
     face: El,
     f: fn(&mut S, &mut Tx),
 ) -> El {
-    let help = match keys {
+    let keys = keys.map(crate::desktop::words);
+    let help = match &keys {
         Some(k) => format!("{label} ({k})"),
         None => label.to_owned(),
     };

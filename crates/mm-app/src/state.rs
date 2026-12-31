@@ -61,6 +61,8 @@ pub(crate) struct State {
     pub(super) command_menu: mention::Picker,
     /// The window for the user's own commands (`/custom`), when it's open.
     pub(super) custom: Option<commands::custom::Window>,
+    /// The pop-up menu that's open where the window draws its own (see [`crate::desktop`]).
+    pub(super) popup: Option<rune::PopupMenuRequest>,
     /// The note's caret line, in window points, as last drawn while the picker showed: where the
     /// agent window opens when an agent is picked (the caret is gone once the window has focus).
     pub(super) picker_caret: std::cell::Cell<Option<[f32; 4]>>,
@@ -186,6 +188,7 @@ impl Default for State {
             picker: mention::Picker::default(),
             command_menu: mention::Picker::default(),
             custom: None,
+            popup: None,
             picker_caret: std::cell::Cell::new(None),
             format_compact: std::cell::Cell::new(false),
             drawn_carets: Default::default(),

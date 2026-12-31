@@ -68,6 +68,7 @@ pub(super) fn history_keys(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
 /// - ⌘N (Ctrl+N off macOS): New Note.
 /// - ⌃⌘S on macOS, the system's Show/Hide Sidebar. Off macOS Ctrl is the primary key, so ⌃⌘S
 ///   would be plain Ctrl+S (Save); Ctrl+Alt+S there instead.
+/// - Ctrl+Q off macOS: Quit.
 pub(super) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let m = ev.mods;
     // Esc leaves a whole-note view wherever focus is, unless a field on it is being typed in.
@@ -83,6 +84,11 @@ pub(super) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let only_primary = !m.shift && !m.alt && (!mac || !m.ctrl);
     if ev.is_command(',') && only_primary {
         settings::toggle(s, tx);
+        return true;
+    }
+    // A Mac's menu bar has Quit on ⌘Q. Elsewhere there's no menu bar to take the key.
+    if !mac && ev.is_command('q') && only_primary {
+        tx.request_quit();
         return true;
     }
     if s.prefs.open {

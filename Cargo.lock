@@ -917,6 +917,7 @@ dependencies = [
  "rune",
  "rune-deflate",
  "rune-font",
+ "rune-kit",
  "rune-text-fonts",
  "rune-unicode",
  "serde_json",

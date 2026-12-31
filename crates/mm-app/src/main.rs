@@ -58,6 +58,7 @@ mod board;
 mod card_preview;
 mod commands;
 mod dates;
+mod desktop;
 mod duplicate;
 mod editor;
 mod faces;
@@ -739,5 +740,7 @@ fn main() {
     {
         app = app.menu_item(item);
     }
+    // Asked for only where the system has no pop-up menus of its own: on Linux.
+    app = app.on_popup_menu(desktop::popup).app_id(desktop::APP_ID);
     app.on_quit(|s, _| s.quit()).on_close(|s, _| s.quit()).run();
 }

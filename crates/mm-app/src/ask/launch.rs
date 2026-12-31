@@ -99,7 +99,8 @@ pub(super) fn real_link(out: link::Outbox) -> Box<dyn AgentLink> {
         own_path: false,
         folder,
         install: None,
-        sign_in: mm_settings::preset(mm_settings::CLAUDE_CODE_ID).map(|p| p.sign_in.to_owned()),
+        sign_in: mm_settings::preset(mm_settings::CLAUDE_CODE_ID)
+            .map(|p| crate::desktop::words(p.sign_in).into_owned()),
     });
     launch_link(launch, out)
 }

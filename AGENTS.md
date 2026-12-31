@@ -74,6 +74,9 @@ default agent when the window opens and keeps one session open ahead of the next
   Slash commands are in `src/commands.rs`, and the built-in ones with their prompts in
   `src/commands/builtin.rs`: name tools, components and Canvas functions there in backticks, so
   the test that checks they exist sees them.
+  Write what the window says as a Mac reads it ("Settings (⌘,)") and pass it through
+  `desktop::words`, which gives it a PC's keys on Linux. Headless renders and tests show the Mac's
+  window on any computer; `desktop::show_linux` (the `linux*` scenes) shows the Linux one.
 - `crates/mm-acp`: ACP client (agent-client-protocol 5.9, ACP protocol v1). Starts the agent
   over stdio, opens sessions, sends prompts, streams updates. No UI code.
 - `crates/mm-ui`: turns A2UI v1.0 (a subset) into rune-kit elements, for the

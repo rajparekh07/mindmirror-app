@@ -80,6 +80,15 @@ pub(crate) const ALL: &[Scene] = &[
     // What a new install opens on: the setup guide, the caret on the line that's ready to ask.
     ("guide", |s| light(s, notes::guide)),
     ("guide-dark", |s| dark(s, notes::guide)),
+    // The same on a Linux desktop: its keys, and a menu button for what a Mac has in its menu bar.
+    ("linux", |s| {
+        crate::desktop::show_linux();
+        light(s, notes::guide)
+    }),
+    ("linux-dark", |s| {
+        crate::desktop::show_linux();
+        dark(s, notes::guide)
+    }),
     ("sample", |s| light(s, |s| note(s, crate::SAMPLE))),
     ("sample-dark", |s| dark(s, |s| note(s, crate::SAMPLE))),
     ("formats", |s| light(s, |s| note(s, notes::FORMATS))),
