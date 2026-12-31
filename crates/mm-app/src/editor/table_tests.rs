@@ -1,6 +1,6 @@
 //! Tables in a note: Markdown in and out, editing cells, and the grid driven headless.
 
-use super::table::{CellAt, TableOp, is_table};
+use super::table::{CellAt, TABLE_MARK, TableOp, is_table};
 use super::test_support::{self, S, md_round_trip};
 use super::*;
 use rune::{Key, KeyEvent, Mods, Runtime};
@@ -179,8 +179,70 @@ fn a_table_sharing_its_line_with_text_keeps_both() {
     ed.doc.set_caret(0);
     ed.doc.insert("before ");
     let md = ed.to_markdown();
-    assert_eq!(md, "before \n| a | b |\n|---|---|\n\n");
+    assert_eq!(md, "before \n| a | b |\n|---|---|\n");
     assert_eq!(Editor::from_markdown(&md).tables().len(), 1);
+}
+
+/// Other apps read text right under a table as one more row, so what's typed after one gets an
+/// empty line between, and nothing is added above the table.
+#[test]
+fn text_typed_after_a_table_is_a_paragraph_of_its_own() {
+    const TABLE: &str = "| a | b |\n|---|---|\n| 1 | 2 |";
+    // The caret just after the table, or on an empty line right under it.
+    for (md, down) in [(TABLE.to_owned(), 0), (format!("{TABLE}\n\n"), 1)] {
+        for above in ["", "Trip\n"] {
+            let mut rt = rt(&format!("{above}{md}"));
+            let at = at_of(&rt.state.ed) + TABLE_MARK.len() + down;
+            rt.state.ed.doc.set_caret(at);
+            rt.state.ed.doc.focused = true;
+            settle(&mut rt);
+            typ(&mut rt, "- after");
+            let got = rt.state.ed.to_markdown();
+            assert_eq!(
+                got.trim_end(),
+                format!("{above}{TABLE}\n\n- after"),
+                "{md:?}"
+            );
+            assert_eq!(Editor::from_markdown(&got).tables().len(), 1);
+        }
+    }
+}
+
+#[test]
+fn text_typed_before_a_table_goes_on_a_line_above() {
+    let mut rt = rt("| a | b |\n|---|---|");
+    rt.state.ed.doc.set_caret(0);
+    rt.state.ed.doc.focused = true;
+    settle(&mut rt);
+    typ(&mut rt, "Costs");
+    assert_eq!(rt.state.ed.to_markdown(), "Costs\n| a | b |\n|---|---|\n");
+}
+
+#[test]
+fn text_pasted_after_a_table_is_a_paragraph_of_its_own() {
+    let mut rt = rt("| a | b |\n|---|---|");
+    let clip = rune::clipboard::memory();
+    clip.set_text("pasted");
+    rt.use_clipboard(&clip);
+    rt.state.ed.caret_to_end();
+    settle(&mut rt);
+    rt.update(|_, tx| tx.request_paste());
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.ed.to_markdown(),
+        "| a | b |\n|---|---|\n\npasted\n"
+    );
+}
+
+/// Text can still get on a table's line, by Backspace under it say: it's written apart too.
+#[test]
+fn text_on_a_tables_line_is_written_with_an_empty_line_between() {
+    let mut ed = Editor::from_markdown("| a | b |\n|---|---|");
+    ed.caret_to_end();
+    ed.doc.insert("after");
+    let md = ed.to_markdown();
+    assert_eq!(md, "| a | b |\n|---|---|\n\nafter\n");
+    assert_eq!(Editor::from_markdown(&md).to_markdown(), md);
 }
 
 #[test]

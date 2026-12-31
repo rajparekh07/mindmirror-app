@@ -414,6 +414,39 @@ impl Editor {
         true
     }
 
+    /// Keeps text about to go in at the caret out of a table's own line: after a table it starts a
+    /// paragraph with an empty line between them (other apps read text right under a table as one
+    /// more row), before one it gets a line above.
+    pub fn part_from_table(&mut self) {
+        let caret = self.doc.focus;
+        if caret != self.doc.anchor || self.doc.current_block() != Block::Paragraph {
+            return;
+        }
+        let table_on = |line: &Range<usize>| {
+            let mut pills = self.doc.pills();
+            pills.any(|(r, id)| r == *line && is_table(id))
+        };
+        let line = self.line_range(caret);
+        if table_on(&line) {
+            if caret == line.start {
+                self.doc.insert("\n");
+                self.doc.set_caret(caret);
+            } else {
+                self.doc.insert("\n\n");
+            }
+        } else if line.is_empty() && line.start > 0 && table_on(&self.line_range(line.start - 1)) {
+            self.doc.insert("\n");
+        }
+    }
+
+    /// Byte `at` of the text, or the end of the chip it's in.
+    pub fn beside_pill(&self, at: usize) -> usize {
+        let mut pills = self.doc.pills();
+        pills
+            .find(|(r, _)| r.start < at && at < r.end)
+            .map_or(at, |(r, _)| r.end)
+    }
+
     /// Out of any cell, the caret at the end of the note.
     pub fn caret_to_end(&mut self) {
         self.leave_table();

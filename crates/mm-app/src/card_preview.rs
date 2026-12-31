@@ -319,6 +319,9 @@ pub fn view(s: &State, id: &str, cards: Vec<(String, El)>, look: &Look, width: f
         .fill(theme.card)
         .border(1.0, look.secondary.alpha(if dark { 0.35 } else { 0.22 }))
         .on_escape(move |s: &mut State, _: &mut Tx| s.close_preview(&close_id))
+        // A click between the cards isn't one on the page under them. The wheel still scrolls it.
+        .on_background_press(|_: &mut State| {})
+        .wheel_passes_below()
         .child(head)
         .child(
             list.scroll(rune::ScrollSpec::default())

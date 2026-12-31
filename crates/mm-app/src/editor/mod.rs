@@ -385,6 +385,9 @@ impl Editor {
         if crate::desktop::is_table_key(ev) {
             return self.insert_table();
         }
+        if matches!(&ev.key, Key::Text(_)) && !m.cmd && !m.ctrl {
+            self.part_from_table();
+        }
         match &ev.key {
             Key::Command(c) if m.shift && !m.alt => {
                 let block = match c.to_ascii_lowercase() {

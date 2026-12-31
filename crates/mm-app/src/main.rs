@@ -77,6 +77,7 @@ mod menus;
 mod merge;
 mod notes;
 mod page;
+mod page_press;
 mod panic_log;
 mod proposal;
 mod saving;
@@ -574,20 +575,6 @@ fn back_to_note(s: &mut State, tx: &mut Tx) {
     tx.focus("note", false);
 }
 
-/// A click on the empty page under the note's text puts the caret at the end of the note, as in
-/// Notes. Beside the text, or above it, nothing changes.
-fn press_page(_: &mut State, tx: &mut Tx) {
-    let Some(at) = tx.press_point() else {
-        return;
-    };
-    tx.read_layout("note", move |s: &mut State, note, tx: &mut Tx| {
-        if note.is_some_and(|[_, y, _, h]| at.window_y >= y + h) {
-            editor_of(s).caret_to_end();
-            back_to_note(s, tx);
-        }
-    });
-}
-
 const ACTIONS: Actions<State> = Actions {
     toggle_sidebar: |s, _| s.toggle_sidebar(),
     new_note: |s, tx| {
@@ -611,7 +598,8 @@ const ACTIONS: Actions<State> = Actions {
         s.delete_note(id);
     },
     row_menu: trash_view::note_menu,
-    press_page,
+    press_page: page_press::click,
+    drag_page: page_press::drag,
     magnify: |s, ev, _| s.magnify(ev),
     show_trash: |s, shown, tx| {
         s.show_trash(shown);

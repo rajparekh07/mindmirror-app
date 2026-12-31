@@ -183,7 +183,10 @@ pub fn page<S: 'static>(
                     a.att.notice = notice(done.problems);
                     true
                 }
-                None => false,
+                None => {
+                    a.ed.part_from_table();
+                    false
+                }
             }
         })
         .on_drop_files(move |s: &mut S, paths, tx| {
@@ -243,11 +246,7 @@ fn drop_at<S>(
     a.ed.doc.focused = true;
     if let Some(at) = offset.filter(|&at| a.ed.doc.text.is_char_boundary(at)) {
         // Never inside a chip's label: after the chip instead.
-        let at =
-            a.ed.doc
-                .pills()
-                .find(|(r, _)| r.start < at && at < r.end)
-                .map_or(at, |(r, _)| r.end);
+        let at = a.ed.beside_pill(at);
         a.ed.doc.set_caret(at);
     }
     let done = attach_paths(a.ed, a.files.as_mut(), paths);
