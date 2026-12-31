@@ -12,41 +12,34 @@ defaults:
 jobs:
   app:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           echo "CPU: $(lscpu | grep 'Model name')"
           gh run download 53019641249 --name files --dir files
-          sudo sysctl -w kernel.core_pattern=/tmp/core.%e.%p
-          cat >files/look.sh <<'IN'
-          export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
-          apt-get update -q >/dev/null; apt-get install -y -q --no-install-recommends xvfb openbox gdb >/dev/null 2>&1
-          apt-get install -y -q /files/mindmirror-linux-x86_64.deb >/dev/null 2>&1
-          useradd -m me
-          as_me() { runuser -u me -- env DISPLAY=:9 "$@"; }
-          Xvfb :9 -screen 0 1280x860x24 >/dev/null 2>&1 &
-          sleep 2; as_me openbox >/dev/null 2>&1 &
-          sleep 1; ulimit -c unlimited
+          mkdir -m 777 /tmp/cores
+          printf '#!/bin/bash\ncat >"/tmp/cores/$1.$2"\n' | sudo tee /usr/local/bin/keep-core >/dev/null
+          sudo chmod 755 /usr/local/bin/keep-core
+          sudo sysctl -w "kernel.core_pattern=|/usr/local/bin/keep-core %e %p"
           died=0
-          for i in $(seq 20); do
-            rm -rf /tmp/home; mkdir /tmp/home; chown me /tmp/home
-            as_me HOME=/tmp/home timeout 6 mindmirror >/tmp/log 2>&1; code=$?
-            [ $code = 124 ] || { died=$((died+1)); echo "start $i: exit $code"; }
+          for i in $(seq 9); do
+            docker run --rm --network host -v "$PWD/files:/files:ro" -v "$PWD/scripts/try-linux.sh:/try-linux.sh:ro" \
+              ubuntu:20.04 bash /try-linux.sh --in-image deb >log 2>&1 || { died=$((died+1)); echo "TRY $i failed"; grep -v Pull log | tail -25 | cut -c1-200; }
           done
-          echo "RESULT: $died of 20 died"
-          for core in $(ls /tmp/core.* 2>/dev/null | head -2); do
-            echo "TRACE $core"
-            gdb -batch -ex bt -ex 'x/3i $pc' -ex "info threads" /usr/bin/mindmirror "$core" 2>&1 | grep -vE "^\[New LWP|^warning" | cut -c1-260 | head -90
-          done
-          IN
-          for image in ubuntu:20.04 ubuntu:24.04; do
-            echo "IMAGE $image"
-            docker run --rm --cap-add SYS_PTRACE --ulimit core=-1 -v "$PWD/files:/files:ro" $image bash /files/look.sh 2>&1
-          done
+          echo "RESULT: $died of 9 failed"; sudo ls -la /tmp/cores; sudo chmod -R a+r /tmp/cores
+          [ -n "$(ls /tmp/cores)" ] || exit 0
+          docker run --rm -v "$PWD/files:/files:ro" -v /tmp/cores:/cores:ro ubuntu:20.04 bash -c '
+            export DEBIAN_FRONTEND=noninteractive; apt-get update -q >/dev/null; apt-get install -y -q --no-install-recommends gdb >/dev/null 2>&1
+            apt-get install -y -q /files/mindmirror-linux-x86_64.deb >/dev/null 2>&1
+            for c in $(ls /cores/* | head -3); do echo "TRACE $c"
+              gdb -batch -ex bt -ex "x/6i \$pc-12" -ex "info registers" -ex "info sharedlibrary" -ex "thread apply all bt 12" /usr/bin/mindmirror $c 2>&1 | grep -vE "^\[New LWP|^warning" | cut -c1-240 | head -260; done'
