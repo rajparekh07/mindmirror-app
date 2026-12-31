@@ -1,0 +1,38 @@
+name: Variants
+on: { pull_request: }
+concurrency: { group: "variants-${{ github.ref }}", cancel-in-progress: true }
+permissions: { contents: read }
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_INCREMENTAL: 0
+jobs:
+  v:
+    name: Variant ${{ matrix.v.n }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        v:
+          - { n: A, crates: "rune-paint rune-render-core rune-cpu-boot rune-deflate rune-text-raster" }
+          - { n: B, crates: "rune-paint rune-render-core rune-cpu-boot rune-deflate rune-text-raster rune-render-fx rune-core rune-text rune-text-fonts rune-layout rune-svg rune-image rune-motion rune-shape rune-font" }
+          - { n: C, crates: "rune-paint rune-render-core rune-cpu-boot rune-deflate rune-text-raster rune-render-fx rune-core rune-text rune-text-fonts rune-layout rune-svg rune-image rune-motion rune-shape rune-font rune-runtime rune-runtime-paint rune-el" }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon0 libwayland-client0
+      - run: for c in ${{ matrix.v.crates }}; do printf '[profile.dev.package.%s]\nopt-level = 2\n' "$c"; done >> ~/.cargo/config.toml
+      - name: Cold build
+        run: cargo build --workspace --lib --bins --tests --locked --timings
+      - name: Warm build
+        run: |
+          find crates -name '*.rs' -exec touch {} +
+          cargo build --workspace --lib --bins --tests --locked
+      - name: Tests
+        run: cargo test --workspace --locked
+      - name: Snapshots
+        run: for i in 1 2 3; do rm -rf out; scripts/snapshot.sh out || bad=1; done; [ -z "${bad:-}" ]
+      - run: du -sh target
