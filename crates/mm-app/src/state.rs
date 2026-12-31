@@ -293,7 +293,12 @@ impl State {
     /// Whether the note's own page is on screen, so zooming has something to zoom: not
     /// settings, Recently Deleted, the History view or a whole-note board.
     pub(super) fn page_zooms(&self) -> bool {
-        !self.prefs.open && self.note_shown() && board::showing(&self.notes.open().ui).is_none()
+        !self.prefs.open && self.text_shown()
+    }
+
+    /// Whether the note's text is on the page, also with settings open over it.
+    pub(super) fn text_shown(&self) -> bool {
+        self.note_shown() && board::showing(&self.notes.open().ui).is_none()
     }
 
     /// Whether the open note is what the page shows, as text or as a board: not Recently

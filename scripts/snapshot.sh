@@ -29,9 +29,10 @@ fail() {
 # The renders to make, one a line: <kind> <size> <scene> <name> <switch>.
 renders=()
 
-# shot_as <kind> <size> <scene> <name> [VAR=1]: queue a render of <scene> as $out/<name>.png (a
+# shot_as <kind> <size> <scene> <name> [VAR=1 | <script>.json]: queue a render of <scene> as $out/<name>.png (a
 # picture at 2x, <kind> png), $out/<name>.json (the element tree, <kind> tree) or both. <size> is
-# the window's, as 1000x980, or - for the app's own. VAR=1 sets a switch for that render.
+# the window's, as 1000x980, or - for the app's own. VAR=1 sets a switch for that render; a .json
+# file there is a script of scrolls and presses to play first.
 shot_as() {
   local kind
   for kind in png tree; do
@@ -66,6 +67,12 @@ render() {
   set -- --scene "$scene" --settle
   if [ "$kind" = png ]; then set -- "$@" --scale 2; fi
   if [ "$size" != - ]; then set -- "$@" --size "$size"; fi
+  case "$switch" in
+    *.json)
+      set -- "$@" --script "$switch" --at 1
+      switch=-
+      ;;
+  esac
   # No switch: pass one that is set already, so the command line has the same shape.
   if [ "$switch" = - ]; then switch="RUNE_CPU_FIRST=$RUNE_CPU_FIRST"; fi
   rm -f "$file"
@@ -219,16 +226,22 @@ shot both 1000x980 media media-dark
 # A whole-note board, before the user adds the agent's column, and the same note back on its text.
 shot both 1200x760 board board-dark board-adding board-adding-dark board-offer board-offer-dark \
   board-text
-# Settings (⌘,): the agents and the ones to add, an agent's page in each state, the page that adds
+# Settings (⌘,), a panel over the note: the agents and the ones to add, an agent's page in each state, the page that adds
 # a custom one, and the iCloud section in each state.
 shot both 1000x860 settings settings-dark settings-empty settings-agent settings-agent-dark \
   settings-sign-in settings-missing
 shot both 1000x980 settings-agent-own settings-agent-edit settings-failed-dark settings-no-usage \
   settings-no-usage-dark settings-unfinished settings-unfinished-dark
-shot both 1000x700 settings-custom settings-custom-known settings-custom-testing settings-custom-ready \
+shot both 1000x860 settings-custom settings-custom-known settings-custom-testing settings-custom-ready \
   settings-custom-ready-dark settings-custom-failed settings-custom-failed-dark
-shot both 1000x1200 settings-icloud settings-icloud-dark settings-icloud-synced \
-  settings-icloud-signed-out
+# In a small window they fill it. With Increase Contrast the panel has a stronger edge.
+shot_as both 540x380 settings-agent settings-small
+shot_as png 1000x860 settings settings-contrast RUNE_INCREASE_CONTRAST=1
+shot_as png 1000x860 settings-dark settings-dark-contrast RUNE_INCREASE_CONTRAST=1
+# The iCloud section is at the end of the first page.
+for scene in settings-icloud settings-icloud-dark settings-icloud-synced settings-icloud-signed-out; do
+  shot_as both 1000x860 "$scene" "$scene" scripts/scroll-settings.json
+done
 # @mentions: the picker under the caret, and an ask that mentions an agent and a note.
 shot both 900x700 mention mention-dark mention-search mention-ask
 # Agents people know and one of the user's own in one note: logos and an emoji, no names.
@@ -459,11 +472,11 @@ need board-text window/main/page-scroll/page/note window/main/page-bar/view/show
 reject board-text window/main/page-scroll/page/board "the board still shows on the text"
 
 # Settings: the user's agents, the ones to add, and the notes folder.
-body=settings/settings-scroll/settings-body
+body=window/settings/settings-scroll/settings-body
 for scene in settings settings-dark settings-empty; do
-  need "$scene" settings settings/settings-bar/settings-actions/settings-done $body/folder-section
+  need "$scene" window/settings window/settings/settings-bar/settings-actions/settings-done $body/folder-section
   need_match "$scene" '"path": "[^"]*add-agents/add-custom"' "no Custom Agent to add in $scene"
-  reject "$scene" settings/settings-bar/settings-nav/settings-back "the first page offers Back"
+  reject "$scene" window/settings/settings-bar/settings-nav/settings-back "the first page offers Back"
 done
 for scene in settings settings-dark; do
   need_match "$scene" '"path": "[^"]*agents/agent-claude-code"' "Claude Code isn't listed"
@@ -472,11 +485,11 @@ for scene in settings settings-dark; do
 done
 need_match settings-empty '"path": "[^"]*add-agents/add-claude-code"' "no Claude Code to add"
 # An agent's page: Back, whether it works, its model, effort and access, how it starts, Remove.
-page=settings/agent-scroll/settings-body/agent-page
+page=window/settings/agent-scroll/settings-body/agent-page
 for scene in settings-agent settings-agent-dark settings-agent-own settings-agent-edit settings-sign-in \
   settings-missing settings-failed-dark settings-no-usage settings-no-usage-dark settings-unfinished \
   settings-unfinished-dark; do
-  need "$scene" settings/settings-bar/settings-nav/settings-back $page/agent-head \
+  need "$scene" window/settings/settings-bar/settings-nav/settings-back $page/agent-head \
     $page/agent-choices/agent-access/settings-pick-access $page/remove-row
 done
 for scene in settings-agent settings-agent-dark; do
@@ -504,7 +517,7 @@ for scene in settings-agent settings-no-usage settings-missing settings-unfinish
   need_match "$scene" '"path": "[^"]*agent-head/[^"]*test-agent"' "no Test button"
 done
 # A custom agent: nothing to add before a check, Add Agent once it started, Add Anyway if not.
-page=settings/custom-scroll/settings-body/custom-page
+page=window/settings/custom-scroll/settings-body/custom-page
 for scene in settings-custom settings-custom-known settings-custom-ready settings-custom-ready-dark \
   settings-custom-failed settings-custom-failed-dark; do
   need "$scene" $page/agent-fields/agent-command $page/agent-fields/agent-name \

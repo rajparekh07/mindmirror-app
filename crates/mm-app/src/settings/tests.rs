@@ -89,7 +89,7 @@ fn cmd_comma_opens_settings_and_esc_or_done_close_them() {
     ] {
         assert!(rt.find(key).is_some(), "{key} is on screen");
     }
-    assert!(rt.find("note").is_none(), "the page gives way to settings");
+    assert!(rt.find("note").is_some(), "the note stays behind");
     rt.key(KeyEvent {
         key: Key::Escape,
         mods: Mods::default(),
@@ -108,7 +108,7 @@ fn cmd_comma_opens_settings_and_esc_or_done_close_them() {
 }
 
 /// On a Mac the app menu has Settings… with ⌘, under About, and picking it opens the page from
-/// the note (where the note's text has focus) and leaves it open when it's showing already.
+/// the note (where the note's text has focus). Again, it closes them.
 #[test]
 fn the_app_menu_has_settings_with_cmd_comma() {
     let [line, item] = app_menu();
@@ -133,12 +133,6 @@ fn the_app_menu_has_settings_with_cmd_comma() {
         "the agents and their Add buttons"
     );
     rt.update(|s, tx| pick.call(s, tx));
-    settle(&mut rt);
-    assert!(
-        rt.state.prefs.open,
-        "picking it again doesn't close the page"
-    );
-    rt.click("settings-done");
     settle(&mut rt);
     assert!(!rt.state.prefs.open);
     assert!(rt.find("note").is_some());
@@ -294,9 +288,10 @@ fn agents_can_be_removed_after_asking_and_claude_code_put_back() {
     assert!(rt.state.prefs.settings().agent(CLAUDE_CODE_ID).is_some());
 }
 
-/// Esc and ⌘[ go back from a page to the list, where Esc closes settings; what was typed stays.
+/// ⌘[ and the arrow go back from a page to the list, and Esc closes settings from any page, also
+/// while a field is typed in. What was typed is kept either way.
 #[test]
-fn esc_goes_back_to_the_list_then_closes() {
+fn esc_closes_from_any_page_and_keeps_what_was_typed() {
     let dir = tempfile::tempdir().unwrap();
     let mut rt = rt(with_two(dir.path()));
     let esc = |rt: &mut Runtime<State>| {
@@ -310,12 +305,18 @@ fn esc_goes_back_to_the_list_then_closes() {
     settle(&mut rt);
     rt.click("agent-gemini-cli");
     settle(&mut rt);
-    rt.update(|s, _| s.prefs.fields.name = TextEdit::new("Gem"));
+    rt.click("edit-start");
+    settle(&mut rt);
+    rt.click("agent-name/input");
+    settle(&mut rt);
+    rt.update(|s, _| s.prefs.fields.name.text = "Gem".into());
     esc(&mut rt);
-    assert!(rt.state.prefs.open && rt.find("agents").is_some());
+    assert!(!rt.state.prefs.open);
     let name = &rt.state.prefs.settings().agent("gemini-cli").unwrap().name;
     assert_eq!(name, "Gem");
     // A custom agent half typed in is still there the next time.
+    rt.update(|s, _| s.open_settings());
+    settle(&mut rt);
     rt.click("add-custom");
     settle(&mut rt);
     assert!(rt.find("custom-page").is_some());
@@ -329,7 +330,6 @@ fn esc_goes_back_to_the_list_then_closes() {
     rt.click("add-custom");
     settle(&mut rt);
     assert_eq!(rt.state.prefs.draft.command.text, "my-agent");
-    esc(&mut rt);
     esc(&mut rt);
     assert!(!rt.state.prefs.open);
     assert_eq!(
@@ -1353,4 +1353,121 @@ fn each_notes_folder_has_its_own_registry_copy_beside_the_settings() {
         "the same every time"
     );
     assert_ne!(prefs.registry_cache(&b), Some(cache));
+}
+
+// ---- The panel over the note ----
+
+fn press_at(rt: &mut Runtime<State>, x: f32, y: f32) {
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(rt);
+}
+
+fn open(rt: &mut Runtime<State>) {
+    rt.key(KeyEvent {
+        key: Key::Command(','),
+        mods: cmd(),
+    });
+    settle(rt);
+    assert!(rt.state.prefs.open);
+}
+
+/// The note stays where it was behind the panel, and a press beside the panel closes it without
+/// reaching the note.
+#[test]
+fn a_press_beside_the_panel_closes_it() {
+    let mut rt = rt(State::default());
+    settle(&mut rt);
+    let note = rt.presented("note").unwrap().0;
+    let caret = |rt: &Runtime<State>| {
+        let doc = &rt.state.notes.open().editor.doc;
+        (doc.anchor, doc.focus)
+    };
+    let before = caret(&rt);
+    for (x, y) in [(6.0, 300.0), (6.0, 6.0)] {
+        open(&mut rt);
+        assert_eq!(rt.presented("note").unwrap().0, note, "it doesn't move");
+        let panel = rt.presented("settings").unwrap().0;
+        // Inside, it stays open.
+        press_at(&mut rt, panel[0] + 20.0, panel[1] + panel[3] - 12.0);
+        assert!(rt.state.prefs.open);
+        press_at(&mut rt, x, y);
+        assert!(!rt.state.prefs.open, "a press at {x}, {y}");
+        assert_eq!(caret(&rt), before);
+    }
+}
+
+/// Every page of settings has the panel's one size, in the middle; a small window is filled.
+#[test]
+fn the_panel_keeps_its_size() {
+    use super::view::{Room, panel_rect};
+    let room = |w, h| Room {
+        w,
+        h,
+        leading: 0.0,
+        contrast: false,
+    };
+    assert_eq!(panel_rect(room(1200.0, 900.0)), [260.0, 90.0, 680.0, 720.0]);
+    let [x, y, w, h] = panel_rect(room(1000.0, 600.0));
+    assert_eq!([x, w], [160.0, 680.0]);
+    assert!(y >= 28.0 && y + h <= 600.0 - 28.0);
+    assert_eq!(panel_rect(room(520.0, 360.0)), [0.0, 0.0, 520.0, 360.0]);
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut rt = rt(with_two(dir.path()));
+    open(&mut rt);
+    let first = rt.presented("settings").unwrap().0;
+    for page in ["agent-gemini-cli", "add-custom"] {
+        rt.click(page);
+        settle(&mut rt);
+        assert_eq!(rt.presented("settings").unwrap().0, first, "{page}");
+        rt.click("settings-back");
+        settle(&mut rt);
+    }
+}
+
+/// The keyboard stays in the panel while it's open, and goes back to the same place in the note.
+#[test]
+fn focus_comes_back_to_the_note() {
+    let mut s = State::default();
+    s.notes = crate::notes::Notes::from_markdown(&["Trip\n\nBuy tickets\n"]);
+    let mut rt = rt(s);
+    let note = rt.presented("note").unwrap().0;
+    press_at(&mut rt, note[0] + 60.0, note[1] + 60.0);
+    let doc = &rt.state.notes.open().editor.doc;
+    let at = (doc.anchor, doc.focus);
+    assert!(rt.state.notes.open().editor.doc.focused);
+    let text = rt.state.notes.open().editor.to_markdown();
+    for how in ["esc", "done", "comma", "beside"] {
+        open(&mut rt);
+        rt.key(KeyEvent {
+            key: Key::Text("x".into()),
+            mods: Mods::default(),
+        });
+        settle(&mut rt);
+        match how {
+            "esc" => {
+                rt.key(KeyEvent {
+                    key: Key::Escape,
+                    mods: Mods::default(),
+                });
+            }
+            "done" => {
+                rt.click("settings-done");
+            }
+            "comma" => {
+                rt.key(KeyEvent {
+                    key: Key::Command(','),
+                    mods: cmd(),
+                });
+            }
+            _ => press_at(&mut rt, 6.0, 300.0),
+        }
+        settle(&mut rt);
+        assert!(!rt.state.prefs.open, "{how}");
+        let doc = &rt.state.notes.open().editor;
+        assert_eq!(doc.to_markdown(), text, "{how}: typing didn't reach it");
+        assert!(doc.doc.focused, "{how}: the note has the keyboard again");
+        assert_eq!((doc.doc.anchor, doc.doc.focus), at, "{how}");
+    }
 }

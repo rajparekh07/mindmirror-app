@@ -36,13 +36,13 @@ mod tests;
 mod view;
 mod wording;
 
-pub(crate) use actions::app_menu;
+pub(crate) use actions::{app_menu, toggle};
 pub(crate) use agents::{checked, draft_checked};
 pub use check::{Found, SignIn, Step};
 pub use launch::{agent_connector, named_link, preset};
 pub use prefs::Prefs;
 pub(crate) use view::danger;
-pub use view::view;
+pub use view::{Room, view};
 #[cfg(test)]
 pub use wording::describe;
 pub use wording::{one_line, shown_name};

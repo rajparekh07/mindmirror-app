@@ -16,6 +16,8 @@ pub(crate) fn settings_open(s: &mut State) {
     use mm_settings::Agent;
     // Never the user's own permissions.json: these rules are for the picture only.
     s.asks.rules = crate::ask::Permissions::in_memory();
+    // Settings open over a note.
+    super::note(s, super::asks::NOTE);
     let rules = &mut s.asks.rules;
     let _ = rules.allow_always(CLAUDE_CODE, &Grant::Kind("read".into()));
     let _ = rules.allow_always(CLAUDE_CODE, &Grant::EditIn("/Users/me/mindmirror".into()));
@@ -58,6 +60,7 @@ pub(super) fn settings_checked(s: &mut State) {
 
 /// Settings with no agent at all: only what can be added.
 pub(super) fn no_agents(s: &mut State) {
+    super::note(s, super::asks::NOTE);
     s.prefs.file.settings.agents.clear();
     s.open_settings();
 }

@@ -6,7 +6,7 @@ use rune::{Key, KeyEvent, KeyPlatform, Tx};
 use crate::mention_app::mention_keys;
 use crate::state::State;
 use crate::{ACTIONS, FIND_ACTS, open_find};
-use crate::{board, commands, folders, zoom};
+use crate::{board, commands, folders, settings, zoom};
 
 /// ⌘Y, the History view's key, with no other modifier.
 fn is_history_key(ev: &KeyEvent) -> bool {
@@ -82,16 +82,11 @@ pub(super) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // On a Mac, Control is a key of its own; elsewhere it comes with the primary modifier.
     let only_primary = !m.shift && !m.alt && (!mac || !m.ctrl);
     if ev.is_command(',') && only_primary {
-        if s.prefs.open {
-            s.close_settings();
-        } else {
-            s.open_settings();
-            tx.focus("settings-done", false);
-        }
+        settings::toggle(s, tx);
         return true;
     }
     if s.prefs.open {
-        // The note isn't on screen: its keys wait until settings close.
+        // The note is behind settings: its keys wait until they close.
         return false;
     }
     if ev.is_command('n') && only_primary {

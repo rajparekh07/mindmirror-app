@@ -1,8 +1,10 @@
-//! The settings page as elements: the window it fills, with its bar and the page that's open, the
-//! first page, and what every page is made of (cards, buttons, headings).
+//! Settings as elements: the panel over the note, with its bar and the page that's open, the first
+//! page, and what every page is made of (cards, buttons, headings).
 
 use rune::color::oklch;
-use rune::{Color, El, FileDialogOptions, ScrollSpec, TextStyle, Tx, col, el, row, text};
+use rune::{
+    Color, El, FileDialogOptions, ScrollSpec, Shadow, TextStyle, Transition, Tx, col, el, row, text,
+};
 
 use super::actions::{back, keys};
 use super::wording::{shown_name, shown_path, tilde};
@@ -160,8 +162,67 @@ fn folder(s: &State, c: &Chrome) -> El {
     out
 }
 
-/// The settings page, in place of the note list and the page: the lists, or one agent's page.
-pub fn view(s: &State, c: &Chrome, dark: bool, leading: f32) -> El {
+/// The window the panel opens in.
+#[derive(Clone, Copy, Debug)]
+pub struct Room {
+    pub w: f32,
+    pub h: f32,
+    /// What the window's own buttons take of its top left corner.
+    pub leading: f32,
+    /// Increase Contrast is on.
+    pub contrast: bool,
+}
+
+const PANEL_W: f32 = 680.0;
+const PANEL_H: f32 = 720.0;
+/// What shows of the note around the panel, at least. In a window with less room than
+/// [`SMALL_W`] or [`SMALL_H`] the panel fills it.
+const MARGIN: f32 = 28.0;
+const SMALL_W: f32 = 600.0;
+const SMALL_H: f32 = 420.0;
+
+/// Where the panel goes in `room`: x, y, width and height. It's the same for every page, so
+/// nothing jumps from one to the next.
+pub(super) fn panel_rect(room: Room) -> [f32; 4] {
+    if room.w < SMALL_W || room.h < SMALL_H {
+        return [0.0, 0.0, room.w, room.h];
+    }
+    let (w, h) = (
+        PANEL_W.min(room.w - 2.0 * MARGIN),
+        PANEL_H.min(room.h - 2.0 * MARGIN),
+    );
+    let mid = |all: f32, part: f32| ((all - part) / 2.0).round();
+    [mid(room.w, w), mid(room.h, h), w, h]
+}
+
+/// Settings over the note: the dimmed window, which closes it when it's pressed, and the panel in
+/// the middle.
+pub fn view(s: &State, c: &Chrome, dark: bool, room: Room) -> Vec<El> {
+    let dim = el()
+        .key("settings-dim")
+        .absolute(0.0, 0.0)
+        .w(room.w)
+        .h(room.h)
+        .a11y_hidden()
+        .fill(Color::BLACK.alpha(if dark { 0.42 } else { 0.28 }))
+        .transition(Transition::opacity());
+    // Dragging the top of the window still moves it. A click there closes, as anywhere else.
+    let strip = el()
+        .key("settings-strip")
+        .absolute(0.0, 0.0)
+        .w(room.w)
+        .h(BAR_H)
+        .a11y_hidden()
+        .window_drag_thresholded()
+        .on_press(|s: &mut State, _: &mut Tx| s.close_settings())
+        .modal_exempt(true);
+    vec![dim, strip, panel(s, c, dark, room)]
+}
+
+/// The panel: the lists, or one agent's page.
+fn panel(s: &State, c: &Chrome, dark: bool, room: Room) -> El {
+    let [x, y, w, h] = panel_rect(room);
+    let fills = x == 0.0;
     let p = &s.prefs;
     let agent = p.selected.as_deref().and_then(|id| p.settings().agent(id));
     let (title, scroll, body) = match agent {
@@ -209,7 +270,10 @@ pub fn view(s: &State, c: &Chrome, dark: bool, leading: f32) -> El {
         .key("settings-bar")
         .h(BAR_H)
         .w_full()
-        .pl(crate::shell::bar_start(leading, 16.0))
+        .pl(match fills {
+            true => crate::shell::bar_start(room.leading, 16.0),
+            false => 16.0,
+        })
         .pr(16.0)
         .gap(12.0)
         .center_y()
@@ -233,14 +297,31 @@ pub fn view(s: &State, c: &Chrome, dark: bool, leading: f32) -> El {
                     s.close_settings()
                 })),
         );
-    col()
+    let mut panel = col()
         .key("settings")
         .role("dialog")
         .label("Settings")
-        .w_full()
-        .h_full()
+        .absolute(x, y)
+        .w(w)
+        .h(h)
         .fill(c.sidebar)
+        .modal(true, State::close_settings)
         .on_key_preview(keys)
+        .transition(Transition::opacity());
+    if !fills {
+        panel = panel
+            .radius(14.0)
+            .border(1.0, c.text.alpha(if room.contrast { 0.6 } else { 0.14 }))
+            .box_shadow(Shadow {
+                x: 0.0,
+                y: 12.0,
+                blur: 40.0,
+                spread: 0.0,
+                color: Color::BLACK.alpha(if dark { 0.5 } else { 0.22 }),
+                inset: false,
+            });
+    }
+    panel
         .child(bar.border_sides([0.0, 0.0, 1.0, 0.0], c.separator))
         .child(
             col()

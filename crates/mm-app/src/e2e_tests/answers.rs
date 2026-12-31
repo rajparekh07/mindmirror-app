@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime};
 use rune::{Key, Mods};
 use serde_json::json;
 
-use super::harness::{PATIENCE, World, built, show};
+use super::harness::{PATIENCE, World, built, cmd, show};
 use crate::ask::Status;
 use crate::*;
 
@@ -405,5 +405,38 @@ fn a_table_card_from_the_agent_draws_as_a_grid() {
     for s in ["Date", "Amount", "Dec 24", "12.5", "30"] {
         assert!(a11y.contains(s), "{s} is shown");
     }
+    app.quit();
+}
+
+/// Settings are a panel over the note: an answer goes on behind them, and closing them gives the
+/// keyboard back to the note.
+#[test]
+fn an_answer_goes_on_behind_settings() {
+    let script = json!({"default": [
+        {"say": "Pack "}, {"wait_for_file": "go"}, {"say": "light."}
+    ]});
+    let mut w = World::new(script, json!({}));
+    w.write("Trip.md", "Trip\n\nFirst ask\n");
+    let mut app = w.start();
+    app.open("Trip");
+    app.caret_after("First ask");
+    app.ask();
+    let id = format!("answer:{}", app.newest());
+    let of = id.clone();
+    app.until("it starts", move |s| s.asks.answers[&of].body == "Pack ");
+    app.key(Key::Command(','), cmd());
+    app.frames();
+    assert!(app.rt.state.prefs.open);
+    assert!(app.has("settings") && app.has("note"));
+    std::fs::write(w.path("go"), "").unwrap();
+    app.wait_done(&id);
+    assert_eq!(app.answer(&id).body, "Pack light.");
+    assert!(app.rt.state.prefs.open, "settings stay open");
+    app.key(Key::Escape, Mods::default());
+    app.frames();
+    assert!(!app.has("settings"));
+    app.typ("!");
+    app.frames();
+    assert!(app.md().contains('!'), "{}", app.md());
     app.quit();
 }

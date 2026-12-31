@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use mm_settings::Access;
-use rune::{Key, KeyEvent, Tx};
+use rune::{KeyEvent, Tx};
 
 use super::wording::shown_name;
 use crate::State;
@@ -18,7 +18,7 @@ pub(crate) fn app_menu() -> [rune::MenuItem<State>; 2] {
     let key: rune::Shortcut = "cmd+comma".parse().expect("⌘, is a valid shortcut");
     [
         rune::MenuItem::separator(),
-        rune::MenuItem::new(MENU_TITLE, menu_open)
+        rune::MenuItem::new(MENU_TITLE, toggle)
             .id(MENU_ID)
             .key_equivalent(key),
     ]
@@ -30,10 +30,14 @@ const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 pub(crate) const MENU_ID: &str = "settings";
 pub(crate) const MENU_TITLE: &str = "Settings…";
 
-/// Settings… picked (or ⌘, pressed): open the page, or bring focus back to it when it's open.
-fn menu_open(s: &mut State, tx: &mut Tx) {
-    s.open_settings();
-    tx.focus("settings-done", false);
+/// Settings… picked, or ⌘, pressed: opens settings, or closes them when they're open.
+pub(crate) fn toggle(s: &mut State, tx: &mut Tx) {
+    if s.prefs.open {
+        s.close_settings();
+    } else {
+        s.open_settings();
+        tx.focus("settings-done", false);
+    }
 }
 
 impl State {
@@ -274,18 +278,12 @@ impl State {
     }
 }
 
-/// ⌘, (Ctrl+, off macOS) opens and closes settings. Esc goes back from an agent's page to the
-/// list, then closes settings; ⌘[ goes back too.
+/// ⌘[ goes back from an agent's page to the list. Esc closes settings from any page, as a press
+/// outside the panel does (the panel's own `modal`), and ⌘, opens and closes them.
 pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let m = ev.mods;
     if !s.prefs.open {
         return false;
-    }
-    if ev.key == Key::Escape && !m.cmd && !m.shift && !m.alt {
-        if !back(s, tx) {
-            s.close_settings();
-        }
-        return true;
     }
     ev.is_command('[') && !m.shift && !m.alt && back(s, tx)
 }

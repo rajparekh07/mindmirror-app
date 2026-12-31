@@ -375,9 +375,21 @@ fn view_toggle(s: &State, look: &Look) -> Option<El> {
 pub(super) fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.dark.unwrap_or_else(|| cx.system_dark());
     let chrome = Chrome::new(dark);
-    if s.prefs.open {
-        return settings::view(s, &chrome, dark, cx.chrome_insets().leading);
+    let win = window(s, cx, dark, &chrome);
+    if !s.prefs.open {
+        return win;
     }
+    let room = settings::Room {
+        w: cx.window_width(),
+        h: cx.window_height(),
+        leading: cx.chrome_insets().leading,
+        contrast: cx.system_increased_contrast(),
+    };
+    win.children(settings::view(s, &chrome, dark, room))
+}
+
+/// The list and the page, with what floats over them.
+fn window(s: &State, cx: &mut Cx<State>, dark: bool, chrome: &Chrome) -> El {
     let look = Look::new(dark);
     let clock = s.clock();
     // The width text gets on the page, which images fill.
@@ -478,7 +490,7 @@ pub(super) fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     let toggle = view_toggle(s, &look).filter(|_| s.history_view.is_none());
     // The formatting buttons, while the note's text is on the page.
-    let text_shown = s.note_shown() && board::showing(&s.notes.open().ui).is_none();
+    let text_shown = s.text_shown();
     let glass = toolbar::Glass::with_system(
         dark,
         cx.system_reduced_transparency(),
@@ -496,7 +508,7 @@ pub(super) fn view(s: &State, cx: &mut Cx<State>) -> El {
         + if s.sidebar { 0.0 } else { 66.0 };
     let compact = page_w - others < toolbar::FULL_W;
     s.format_compact.set(compact);
-    let tools = text_shown.then(|| toolbar::format_capsule(&chrome, &glass, &TOOLS, compact));
+    let tools = text_shown.then(|| toolbar::format_capsule(chrome, &glass, &TOOLS, compact));
     let leading = cx.chrome_insets().leading;
     let shown = s.shown();
     let list = shell::List {
@@ -505,8 +517,8 @@ pub(super) fn view(s: &State, cx: &mut Cx<State>) -> El {
         query: &s.query,
         status: s.status.as_ref().map(|st| st.text.as_str()),
         deleted: s.trash.count,
-        trash: s.trash.shown.then(|| trash_view::sidebar(s, &chrome)),
-        folders: folders::block(s, &chrome),
+        trash: s.trash.shown.then(|| trash_view::sidebar(s, chrome)),
+        folders: folders::block(s, chrome),
         clock: &clock,
     };
     let margin = (!margin.is_empty()).then(|| col().w_full().gap(12.0).children(margin));
@@ -514,12 +526,12 @@ pub(super) fn view(s: &State, cx: &mut Cx<State>) -> El {
         sidebar: s.sidebar,
         leading,
         history: s.history_view.is_some(),
-        share: share_shown.then(|| share::button(&chrome, &glass)),
+        share: share_shown.then(|| share::button(chrome, &glass)),
         glass,
         tools,
         search: None,
     };
-    let mut win = shell::window(&chrome, list, bar, page, margin, toggle, &ACTIONS);
+    let mut win = shell::window(chrome, list, bar, page, margin, toggle, &ACTIONS);
     // The agent window hangs from where it was opened, over everything.
     let system = agent_window::System {
         reduced_transparency: cx.system_reduced_transparency(),
@@ -531,7 +543,7 @@ pub(super) fn view(s: &State, cx: &mut Cx<State>) -> El {
         win = win.child(w);
     }
     // The find bar sits over the page's top right corner, under the bar.
-    if s.find.open && s.page_zooms() {
+    if s.find.open && s.text_shown() {
         let look = find::BarLook {
             fill: chrome.page,
             border: look.secondary.alpha(if dark { 0.35 } else { 0.22 }),
@@ -571,7 +583,8 @@ pub(super) fn view(s: &State, cx: &mut Cx<State>) -> El {
     note_caret_drawn(s, cx);
     let caret = cx
         .caret("note")
-        .filter(|_| !s.trash.shown && s.agent_window.is_none() && s.custom.is_none());
+        .filter(|_| !s.trash.shown && s.agent_window.is_none() && s.custom.is_none())
+        .filter(|_| !s.prefs.open);
     if let Some(caret) = caret
         && let Some((_, rows)) = picker_rows(s)
     {
