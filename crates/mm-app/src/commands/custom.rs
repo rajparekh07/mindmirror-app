@@ -53,6 +53,7 @@ pub struct Window {
 pub fn open(s: &mut State, name: &str, tx: &mut Tx) {
     s.notes.open_mut().editor.doc.focused = false;
     s.agent_window = None;
+    s.asks.release_named_spare();
     let known = mm_settings::command_name(name)
         .and_then(|n| s.prefs.settings().commands.iter().position(|c| c.name == n));
     if let Some(known) = known {

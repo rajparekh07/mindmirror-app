@@ -55,6 +55,18 @@ impl Editor {
         true
     }
 
+    /// The pointer let go: a click on a picture selects it, so ⌘C copies it. A drag that
+    /// selected something keeps what it selected.
+    pub fn release_picture(&mut self) {
+        let Some(id) = self.pressed_picture.take() else {
+            return;
+        };
+        let (a, b) = self.doc.range();
+        if a == b {
+            self.select_picture(&id, Some(a));
+        }
+    }
+
     /// The picture that is all the selection holds, besides spaces and line breaks around it:
     /// where it is, and its id.
     pub fn selected_picture(&self) -> Option<(Range<usize>, &str)> {

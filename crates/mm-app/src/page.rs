@@ -3,6 +3,7 @@
 
 use rune::{Cx, El, FieldMenuContext, PopupMenu, Span, TextStyle, Tx, col, el, row, text};
 
+use crate::answer_style;
 use crate::ask::block;
 use crate::asking::{answer_settings, keep_answer};
 use crate::editor::{BODY, Look, copy_image, markdown};
@@ -14,9 +15,8 @@ use crate::shell::Chrome;
 use crate::state::{Disk, State, asks_of, editor_of, ui_of};
 use crate::{ACTIONS, FIND_ACTS, HISTORY_ACTS, TOOLS};
 use crate::{
-    agent_ui, agent_window, answer_style, ask, board, card_preview, commands, copy_card, editor,
-    find, folders, guide, history, logos, mention, settings, share, shell, toolbar, trash_view,
-    updates,
+    agent_ui, agent_window, ask, board, card_preview, commands, copy_card, desktop, editor, find,
+    folders, guide, history, logos, mention, settings, share, shell, toolbar, trash_view, updates,
 };
 
 /// Page width and side padding, as `view` lays the page out.
@@ -396,17 +396,22 @@ fn view_toggle(s: &State, look: &Look) -> Option<El> {
 pub(super) fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.dark.unwrap_or_else(|| cx.system_dark());
     let chrome = Chrome::new(dark);
-    let win = window(s, cx, dark, &chrome);
-    if !s.prefs.open {
-        return win;
+    let mut win = window(s, cx, dark, &chrome);
+    if s.prefs.open {
+        let insets = cx.chrome_insets();
+        let room = settings::Room {
+            w: cx.window_width(),
+            h: cx.window_height(),
+            leading: insets.leading,
+            trailing: insets.trailing,
+            contrast: cx.system_increased_contrast(),
+        };
+        win = win.children(settings::view(s, &chrome, dark, room));
     }
-    let room = settings::Room {
-        w: cx.window_width(),
-        h: cx.window_height(),
-        leading: cx.chrome_insets().leading,
-        contrast: cx.system_increased_contrast(),
-    };
-    win.children(settings::view(s, &chrome, dark, room))
+    match &s.popup {
+        Some(menu) => win.children(desktop::popup_layer(menu, dark)),
+        None => win,
+    }
 }
 
 /// The line about a newer version, when this is its place. Settings show it themselves.
@@ -528,16 +533,23 @@ fn window(s: &State, cx: &mut Cx<State>, dark: bool, chrome: &Chrome) -> El {
     // capsule, the Text/Board toggle, and the sidebar's two buttons when the sidebar is hidden).
     let page_w = cx.window_width() - if s.sidebar { shell::SIDEBAR_W } else { 0.0 };
     let share_shown = !s.trash.shown;
-    let others = 24.0
+    let insets = cx.chrome_insets();
+    let menu_shown = !desktop::mac();
+    let others = 12.0
+        + shell::bar_end(insets.trailing, 12.0)
         + 40.0
         + if share_shown { toolbar::BUTTON_W } else { 0.0 }
         + 16.0
         + if toggle.is_some() { 112.0 } else { 0.0 }
-        + if s.sidebar { 0.0 } else { 66.0 };
+        + if s.sidebar { 0.0 } else { 66.0 }
+        + if menu_shown {
+            toolbar::CAPSULE_GAP + toolbar::BUTTON_W + 6.0
+        } else {
+            0.0
+        };
     let compact = page_w - others < toolbar::FULL_W;
     s.format_compact.set(compact);
     let tools = text_shown.then(|| toolbar::format_capsule(chrome, &glass, &TOOLS, compact));
-    let leading = cx.chrome_insets().leading;
     let shown = s.shown();
     let list = shell::List {
         notes: &s.notes,
@@ -553,9 +565,11 @@ fn window(s: &State, cx: &mut Cx<State>, dark: bool, chrome: &Chrome) -> El {
     let margin = (!margin.is_empty()).then(|| col().w_full().gap(12.0).children(margin));
     let bar = shell::Bar {
         sidebar: s.sidebar,
-        leading,
+        leading: insets.leading,
+        trailing: insets.trailing,
         history: s.history_view.is_some(),
         share: share_shown.then(|| share::button(chrome, &glass)),
+        menu: menu_shown.then(|| desktop::menu_button(chrome, &glass)),
         glass,
         tools,
         search: None,

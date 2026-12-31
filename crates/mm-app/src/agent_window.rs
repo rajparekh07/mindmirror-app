@@ -394,6 +394,7 @@ impl State {
     /// Closes the window without sending, focus back in the note.
     pub(crate) fn close_agent_window(&mut self, tx: &mut Tx) {
         if self.agent_window.take().is_some() {
+            self.asks.release_named_spare();
             self.back_to_note(tx);
         }
     }
@@ -407,6 +408,15 @@ impl State {
     /// Send: asks with what was typed, then closes. Empty text sends nothing and keeps the
     /// window open. True when something was asked.
     pub(crate) fn send_agent_window(&mut self, tx: &mut Tx) -> bool {
+        let asked = self.ask_from_window(tx);
+        if self.agent_window.is_none() {
+            // The ask took the session opened for the window, or went to one it had already.
+            self.asks.release_named_spare();
+        }
+        asked
+    }
+
+    fn ask_from_window(&mut self, tx: &mut Tx) -> bool {
         let Some(w) = &self.agent_window else {
             return false;
         };
@@ -485,12 +495,14 @@ pub fn view(s: &State, look: &Look, system: System) -> Option<El> {
 
     let Some(name) = agent else {
         panel = panel.child(
-            text("No agent is set up. Add one in Settings (⌘,).")
-                .key("agent-window-no-agent")
-                .role("status")
-                .font(NOTE)
-                .color(look.secondary)
-                .wrap(),
+            text(crate::desktop::words(
+                "No agent is set up. Add one in Settings (⌘,).",
+            ))
+            .key("agent-window-no-agent")
+            .role("status")
+            .font(NOTE)
+            .color(look.secondary)
+            .wrap(),
         );
         return Some(place(panel, w));
     };
