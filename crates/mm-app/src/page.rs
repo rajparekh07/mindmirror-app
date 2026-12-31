@@ -1,13 +1,13 @@
 //! Drawing the window: the open note's page with its answers and cards, and the whole view
 //! around it.
 
-use rune::{Cx, El, Span, TextStyle, Tx, col, el, row, text};
+use rune::{Cx, El, FieldMenuContext, PopupMenu, Span, TextStyle, Tx, col, el, row, text};
 
 use crate::ask::block;
 use crate::asking::{answer_settings, keep_answer};
-use crate::editor::{BODY, Look, markdown};
+use crate::editor::{BODY, Look, copy_image, markdown};
 use crate::faces::Face;
-use crate::keys::{ask_keys, history_keys};
+use crate::keys::{agent_window_key, ask_keys, history_keys};
 use crate::mention_app::{note_caret_drawn, pick_mention, picker_rows};
 use crate::saving::{attachments_of, note_dir};
 use crate::shell::Chrome;
@@ -120,8 +120,7 @@ pub(super) fn note(s: &State, look: &Look, text_w: f32) -> (El, Vec<El>) {
                 chips.pill_style(id, secondary)
             }
         })
-        // The text's own menu, with "Ask {agent}…" first: it opens the agent window.
-        .field_menu(agent_window::note_menu, agent_window::pick_note_menu);
+        .field_menu(note_menu, pick_note_menu);
     if s.find.open {
         let found = s.find.found(&ed.doc);
         let current = s.find.current_of(&found);
@@ -203,6 +202,24 @@ pub(super) fn note(s: &State, look: &Look, text_w: f32) -> (El, Vec<El>) {
     }
     (field, margin)
 }
+
+/// The text's own menu, with "Ask {agent}…" first (it opens the agent window) and, on a picture,
+/// Copy Image.
+fn note_menu(s: &mut State, ctx: &FieldMenuContext, mut menu: PopupMenu) -> PopupMenu {
+    if let Some(id) = s.attachments.menu_picture.take() {
+        let a = attachments_of(s);
+        a.ed.select_picture(&id, ctx.hit_offset());
+        menu = copy_image::with_item(menu, a.files.folder().as_deref(), &id);
+    }
+    agent_window::note_menu(s, ctx, menu)
+}
+
+fn pick_note_menu(s: &mut State, id: &str, ctx: &FieldMenuContext, tx: &mut Tx) {
+    if !copy_image::pick(&mut attachments_of(s), id, tx) {
+        agent_window::pick_note_menu(s, id, ctx, tx);
+    }
+}
+
 /// Where a kept whole-note view sits in the text: a quiet line that opens it.
 fn kept_view(look: &Look, at: usize) -> El {
     row()
@@ -543,7 +560,8 @@ fn window(s: &State, cx: &mut Cx<State>, dark: bool, chrome: &Chrome) -> El {
         search: None,
         update: updates_line(s, chrome, updates::Place::Bottom, !s.sidebar),
     };
-    let mut win = shell::window(chrome, list, bar, page, margin, toggle, &ACTIONS);
+    let mut win = shell::window(chrome, list, bar, page, margin, toggle, &ACTIONS)
+        .on_key_preview(agent_window_key);
     // The agent window hangs from where it was opened, over everything.
     let system = agent_window::System {
         reduced_transparency: cx.system_reduced_transparency(),

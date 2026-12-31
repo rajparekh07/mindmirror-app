@@ -4,9 +4,10 @@
 use std::fs;
 use std::time::{Duration, Instant};
 
+use rune::{Key, Mods};
 use serde_json::{Value, json};
 
-use super::harness::{App, PATIENCE, World, card, received, show};
+use super::harness::{App, PATIENCE, World, card, prompt_texts, received, show};
 use crate::ask::Status;
 
 #[test]
@@ -296,6 +297,81 @@ fn opening_a_note_with_nothing_to_load_still_closes_the_last_notes_unused_sessio
     }
     assert_eq!(w.received("session/close")[0]["sessionId"], "fake-1");
     assert_eq!(app.rt.state.asks.resumed_ahead_note(), None);
+    app.quit();
+}
+
+/// Trip open, warm, with the second agent picked with @: its window waits for the question.
+fn second_agent_picked(w: &mut World) -> App {
+    w.write("Trip.md", "Trip\n\nLisbon in May\n");
+    w.warm = true;
+    let mut app = w.start();
+    app.open("Trip");
+    app.caret_after("Lisbon in May");
+    app.typ(" @");
+    app.key(Key::Down, Mods::default());
+    app.key(Key::Enter, Mods::default());
+    assert!(app.has("agent-window"), "the agent window opened");
+    let deadline = Instant::now() + PATIENCE;
+    while received(&w.log_of("second.log"), "session/new").is_empty() {
+        assert!(Instant::now() < deadline, "the second agent never started");
+        app.idle(Duration::from_millis(20));
+    }
+    assert!(
+        prompt_texts(&w.log_of("second.log")).is_empty(),
+        "nothing asked yet"
+    );
+    app
+}
+
+#[test]
+fn an_agent_picked_with_at_starts_while_the_question_is_typed() {
+    let mut w = World::new(
+        json!({}),
+        json!({"scenarios": [{"when": "rain", "steps": [
+            {"mcp": {"tool": "note_read", "arguments": {}}},
+            {"say": "Read it."}
+        ]}]}),
+    );
+    let mut app = second_agent_picked(&mut w);
+    app.typ("will it rain?");
+    app.key(Key::Enter, Mods::default());
+    app.until("the second agent answers", |s| {
+        s.asks
+            .answers
+            .get("answer:1")
+            .is_some_and(|a| a.status == Status::Done)
+    });
+    assert_eq!(app.answer("answer:1").body, "Read it.");
+    let log = w.log_of("second.log");
+    assert_eq!(
+        received(&log, "session/new").len(),
+        1,
+        "the session opened ahead"
+    );
+    let reads: Vec<&Value> = log.iter().filter(|l| l["mcp"] == "note_read").collect();
+    assert_eq!(reads.len(), 1);
+    assert!(
+        reads[0]["result"].to_string().contains("Lisbon in May"),
+        "its tools act on the note that asked: {reads:?}"
+    );
+    assert!(w.prompts().is_empty(), "the default agent wasn't asked");
+    app.quit();
+}
+
+#[test]
+fn an_agent_started_for_a_window_nobody_sent_from_ends_when_the_agents_change() {
+    let mut w = World::new(json!({}), json!({}));
+    let mut app = second_agent_picked(&mut w);
+    app.key(Key::Escape, Mods::default());
+    assert!(!app.has("agent-window"));
+    assert!(app.rt.state.asks.has_named_link("second"));
+    let roster = app.rt.state.roster.clone();
+    app.rt.state.asks.set_roster(&roster);
+    assert!(!app.rt.state.asks.has_named_link("second"));
+
+    // The next ask to it starts it again.
+    app.rt.state.asks.warm_named("second");
+    assert!(app.rt.state.asks.has_named_link("second"));
     app.quit();
 }
 

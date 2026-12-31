@@ -626,6 +626,7 @@ fn trash_attach(s: &mut State) -> Attach<'_> {
         ed: &mut s.trash.editor,
         att: &mut s.trash.attachments,
         files: Box::new(NoFiles),
+        note: None,
     }
 }
 
