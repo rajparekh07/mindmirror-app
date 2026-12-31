@@ -636,6 +636,7 @@ fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
     let ed = &mut s.notes.open_mut().editor;
     let taken_back = s.asks.after_edit(ed);
     s.asks.hide_left_prompts(ed);
+    s.asks.heights.frame(&ed.doc.text, tx);
     refresh_files(s, Instant::now());
     let answers = s.asks.poll();
     let answers = auto_keep(s) || answers;

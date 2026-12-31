@@ -392,10 +392,8 @@ impl Editor {
         if let Key::Text(typed) = &ev.key
             && !m.cmd
             && !m.ctrl
-            && self.part_from_table()
+            && self.type_beside_table(typed)
         {
-            // Typed here and not by the field, which goes by the text as it last drew it.
-            self.doc.insert(typed);
             return true;
         }
         match &ev.key {

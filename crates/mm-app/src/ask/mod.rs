@@ -55,6 +55,7 @@ mod asking;
 pub mod block;
 mod grants;
 mod guard;
+pub mod height;
 mod launch;
 mod line;
 pub mod link;
@@ -613,6 +614,8 @@ pub struct Asks {
     pub discarded: Vec<AskId>,
     /// The answers whose prompts were hidden in the last frame drawn ([`Asks::hidden_prompts`]).
     pub hidden_drawn: std::cell::RefCell<Vec<AskId>>,
+    /// How tall the answers' blocks are ([`height`]).
+    pub heights: height::Heights,
     /// The open note before the edit being made, while a prompt is hidden ([`guard`]).
     before: Option<guard::Before>,
     shown: guard::Shown,
@@ -829,6 +832,7 @@ impl Asks {
             skill_folder: None,
             discarded: Vec::new(),
             hidden_drawn: Default::default(),
+            heights: Default::default(),
             before: None,
             shown: Vec::new(),
             actions: Default::default(),

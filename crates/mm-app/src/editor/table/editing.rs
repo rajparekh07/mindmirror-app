@@ -431,28 +431,37 @@ impl Editor {
     /// paragraph with an empty line between them (other apps read text right under a table as one
     /// more row), before one it gets a line above. True when it moved the caret's place.
     pub fn part_from_table(&mut self) -> bool {
+        self.type_beside_table("")
+    }
+
+    /// [`Editor::part_from_table`], with `typed` put in there: one step to undo. The field can't
+    /// put it in itself, as it goes by the text it last drew. False when the caret is anywhere
+    /// else, and nothing changed.
+    pub fn type_beside_table(&mut self, typed: &str) -> bool {
         let caret = self.doc.focus;
         if caret != self.doc.anchor || self.doc.current_block() != Block::Paragraph {
             return false;
         }
         let line = self.line_range(caret);
-        if self.table_on(&line) {
-            if caret == line.start {
-                self.doc.insert("\n");
-                self.doc.set_caret(caret);
-            } else {
-                self.doc.insert("\n\n");
-            }
-        } else if line.is_empty() && self.right_under_table(&line) {
-            self.doc.insert("\n");
-        } else {
+        let on = self.table_on(&line);
+        if !on && !(line.is_empty() && self.right_under_table(&line)) {
             return false;
         }
+        self.doc.undo_group(|d| {
+            if on && caret == line.start {
+                d.insert("\n");
+                d.set_caret(caret);
+            } else {
+                d.insert(if on { "\n\n" } else { "\n" });
+            }
+            d.insert(typed);
+        });
         true
     }
 
     /// Every frame: does the same for text that came in without a key or a paste, from an input
-    /// method, on the empty line under a table where the caret was. True when it changed the note.
+    /// method, on the empty line under a table where the caret was. Text an undo or a redo puts
+    /// there stays, as a change would end the redo. True when it changed the note.
     pub fn part_written_under_table(&mut self) -> bool {
         let caret = self.doc.focus;
         let line = self.line_range(caret);
@@ -469,7 +478,8 @@ impl Editor {
             .doc
             .pills()
             .any(|(r, _)| r.start < line.end && line.start < r.end);
-        if was != Some(line.start) || !words {
+        let redo = self.doc.history_len().1 > 0;
+        if was != Some(line.start) || !words || redo {
             return false;
         }
         self.doc.undo_group(|d| {
