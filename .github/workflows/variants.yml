@@ -15,9 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         v:
-          - { n: A, crates: "rune-paint rune-render-core rune-cpu-boot rune-deflate rune-text-raster" }
-          - { n: B, crates: "rune-paint rune-render-core rune-cpu-boot rune-deflate rune-text-raster rune-render-fx rune-core rune-text rune-text-fonts rune-layout rune-svg rune-image rune-motion rune-shape rune-font" }
-          - { n: C, crates: "rune-paint rune-render-core rune-cpu-boot rune-deflate rune-text-raster rune-render-fx rune-core rune-text rune-text-fonts rune-layout rune-svg rune-image rune-motion rune-shape rune-font rune-runtime rune-runtime-paint rune-el" }
+          - { n: B, crates: "rune-paint rune-render-core rune-cpu-boot rune-deflate rune-text-raster rune-codecs rune-render-fx rune-core rune-text rune-text-fonts rune-layout rune-svg rune-image rune-motion rune-shape rune-font" }
+          - { n: D, crates: "rune-paint rune-render-core rune-cpu-boot rune-deflate rune-text-raster rune-codecs rune-render-fx rune-core rune-text rune-text-fonts rune-layout rune-svg rune-image rune-motion rune-shape rune-font rune-runtime rune-runtime-paint rune-el" }
+          - { n: E, crates: "rune-paint rune-render-core rune-cpu-boot rune-deflate rune-text-raster rune-codecs rune-render-fx rune-core rune-text rune-text-fonts rune-layout rune-svg rune-image rune-motion rune-shape rune-font rune-runtime rune-runtime-paint rune-el rune-host rune rune-kit-core" }
+          - { n: G, crates: "rune-paint rune-render-core rune-cpu-boot rune-deflate rune-text-raster rune-codecs rune-runtime rune-runtime-paint rune-el rune-layout rune-text rune-core" }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: rustup show active-toolchain || rustup toolchain install
@@ -32,7 +33,7 @@ jobs:
           find crates -name '*.rs' -exec touch {} +
           cargo build --workspace --lib --bins --tests --locked
       - name: Tests
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
       - name: Snapshots
-        run: for i in 1 2 3; do rm -rf out; scripts/snapshot.sh out || bad=1; done; [ -z "${bad:-}" ]
+        run: for i in 1 2 3; do date; rm -rf out; scripts/snapshot.sh out || bad=1; done; [ -z "${bad:-}" ]
       - run: du -sh target
