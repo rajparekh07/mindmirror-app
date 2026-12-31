@@ -114,10 +114,7 @@ fn agents_are_taught_guided_ui_and_their_words_around_a_card_stay_out_of_the_not
     app.click(&format!("{id}/keep"));
     app.quit();
     let saved = w.read("Money.md");
-    assert!(
-        saved.starts_with("Money\n\nmake a card here for today's expense\n```a2ui\n"),
-        "{saved}"
-    );
+    assert!(saved.starts_with("Money\n\n```a2ui\n"), "{saved}");
     assert!(!saved.contains("Added today"), "{saved}");
 
     // A second run leaves the current skill as it is and keeps the user's own edit.
@@ -125,7 +122,7 @@ fn agents_are_taught_guided_ui_and_their_words_around_a_card_stay_out_of_the_not
     fs::write(&mine, "my own rules").unwrap();
     let mut app = w.start();
     app.open("Money");
-    app.ask_after("expense");
+    app.ask_after("Money");
     app.quit();
     assert_eq!(fs::read_to_string(&mine).unwrap(), "my own rules");
 }

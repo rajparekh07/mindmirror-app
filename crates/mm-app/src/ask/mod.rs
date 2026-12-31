@@ -8,9 +8,15 @@
 //!
 //! - ⌘Return asks with the caret's line as the question. A selection goes along as context.
 //! - The ask line dims and its anchor shows a small ✦ mark; the answer streams into the block.
-//! - Keep writes the answer into the note under the ask, as one undoable edit, in the note's own
-//!   formats (its Markdown is read with the editor's converter). Discard removes the anchor (undo
-//!   restores it). Fold shrinks the block to one line.
+//! - The answer takes the place of a prompt asked with ⌘Return ([`Answer::prompt_line`]): once
+//!   it's there the prompt is out of sight ([`Asks::hidden_prompts`]), unless the caret goes to it,
+//!   and Keep takes it out of the note. Until Keep it's still the note's text, so Discard, a failed ask, the file and the next
+//!   run all have it. A prompt the user changed since shows again, and stays. The agent window and
+//!   slash commands ask about a line, so that line stays, and so does one that is more than a
+//!   prompt: the note's title, a heading, a to-do, or one with a card, an image or a file on it.
+//! - Keep writes the answer into the note, in its prompt's place or else under the ask line, as
+//!   one undoable edit, in the note's own formats (its Markdown is read with the editor's
+//!   converter). Discard removes the anchor (undo restores it). Fold shrinks the block to one line.
 //! - ⌘Return on the first line under a block follows up in the same agent session.
 //! - The agent window (right-click, see [`crate::agent_window`]) asks from the clicked line with
 //!   its typed text ([`AskFrom::request`]), or follows up in a clicked answer's session
@@ -48,6 +54,7 @@ mod agents;
 mod asking;
 pub mod block;
 mod grants;
+mod guard;
 mod launch;
 mod line;
 pub mod link;
@@ -212,6 +219,15 @@ pub struct Answer {
     pub thread: ThreadId,
     /// What was sent, for Try again.
     pub prompt: Vec<PromptBlock>,
+    /// The ask line's text up to the answer's mark, as it was when it was asked with ⌘Return: the
+    /// prompt, whose place the answer takes ([`Asks::prompt_range`]). `None` when the line stays.
+    pub prompt_line: Option<String>,
+    /// A turn of this answer ended well with something to show for it (something to keep, or an
+    /// edit made to the note), so it stands in its prompt's place.
+    pub answered: bool,
+    /// An edit it proposed went into the note: the prompt did its work, so Discard doesn't bring
+    /// it back.
+    pub edited: bool,
     /// The answer's Markdown as it came in.
     pub body: String,
     /// `body` read into the editor's model, for showing it the way Keep will write it.
@@ -281,6 +297,9 @@ impl Answer {
         Answer {
             thread,
             prompt,
+            prompt_line: None,
+            answered: false,
+            edited: false,
             body: String::new(),
             view: answer_view(""),
             status: Status::Waiting,
@@ -592,6 +611,11 @@ pub struct Asks {
     /// Answers discarded since the app last looked: their cards' undo records go
     /// ([`crate::agent_ui::NoteUi::forget_inserted`]).
     pub discarded: Vec<AskId>,
+    /// The answers whose prompts were hidden in the last frame drawn ([`Asks::hidden_prompts`]).
+    pub hidden_drawn: std::cell::RefCell<Vec<AskId>>,
+    /// The open note before the edit being made, while a prompt is hidden ([`guard`]).
+    before: Option<guard::Before>,
+    shown: guard::Shown,
     /// Turns from presses on a card, waiting for their thread: answer and prompt, oldest first.
     /// With the card the turn is about, when the user picked one.
     actions: std::collections::VecDeque<Action>,
@@ -804,6 +828,9 @@ impl Asks {
             set_up: Default::default(),
             skill_folder: None,
             discarded: Vec::new(),
+            hidden_drawn: Default::default(),
+            before: None,
+            shown: Vec::new(),
             actions: Default::default(),
             restart: None,
             default_agent: crate::mention::CLAUDE_CODE_ID.into(),
@@ -925,9 +952,9 @@ pub const CARD_LINE_LEAD: &str = "The card on the line I'm asking from";
 /// The question sent when only a selection was asked about.
 pub const NO_QUESTION: &str = "Help me with the text I selected.";
 /// The first prompt block of a thread's first turn.
-pub const PREAMBLE: &str = "I'm writing in a note in mindmirror, a notes app. Your answer appears \
-     in the note right under the line I asked from, so answer that line directly, in Markdown, \
-     and keep it as short as the question allows.";
+pub const PREAMBLE: &str = "I'm writing in a note in mindmirror, a notes app. Your answer goes \
+     into the note where I asked, often in place of my question, so answer directly, in words that \
+     read on their own there, in Markdown, and keep it as short as the question allows.";
 /// The turn's prompt: the ask, the selection as context, and on a thread's first turn a word on
 /// where the answer goes.
 pub fn prompt(question: &str, context: Option<&str>, first: bool) -> Vec<PromptBlock> {
