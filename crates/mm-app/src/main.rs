@@ -57,7 +57,9 @@ mod asking;
 mod board;
 mod card_preview;
 mod commands;
+mod copy_card;
 mod dates;
+mod desktop;
 mod duplicate;
 mod editor;
 mod faces;
@@ -622,6 +624,7 @@ fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
     let answers = auto_keep(s) || answers;
     let offered = s.keep_offered();
     let images = s.attachments.poll();
+    let copied = editor::copy_image::poll(s, |s| &mut s.attachments, tx);
     let cards = s.cards();
     if let Some((card, (x, y))) = s.follow_up.take() {
         agent_window::card_menu(s, &card, rune::PointerPress { x, y }, tx);
@@ -631,7 +634,16 @@ fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
     let shared = share::poll(s, tx);
     let found = poll_find(s, tx);
     let updates = s.poll_updates(Instant::now(), tx);
-    updates || answers || offered || images || cards || notes || settings || shared || found
+    updates
+        || answers
+        || offered
+        || images
+        || copied
+        || cards
+        || notes
+        || settings
+        || shared
+        || found
 }
 
 /// Find in Note: keeps the current match with the note's text and the query, and scrolls the
@@ -741,5 +753,7 @@ fn main() {
     {
         app = app.menu_item(item);
     }
+    // Asked for only where the system has no pop-up menus of its own: on Linux.
+    app = app.on_popup_menu(desktop::popup).app_id(desktop::APP_ID);
     app.on_quit(|s, _| s.quit()).on_close(|s, _| s.quit()).run();
 }

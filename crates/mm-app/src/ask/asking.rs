@@ -432,7 +432,7 @@ impl Asks {
 
     /// The agent window opened for `agent` and the user is typing: start that agent and open the
     /// session its next new thread takes, so Send doesn't wait for either. The default agent has
-    /// its own ([`Asks::warm_up`]). One agent at a time: another's unused session is closed.
+    /// its own ([`Asks::warm_up`]). One agent at a time, while its window is open.
     pub fn warm_named(&mut self, agent: &str) {
         if !self.warm
             || agent == self.running_default()
@@ -455,9 +455,9 @@ impl Asks {
         self.spare_named = Some((agent.to_owned(), thread));
     }
 
-    /// Closes the session [`Asks::warm_named`] opened that no ask took. An agent started only for
-    /// it ends too.
-    pub(super) fn release_named_spare(&mut self) {
+    /// The agent window closed: closes the session [`Asks::warm_named`] opened for it, if no ask
+    /// took it. An agent started only for it ends too.
+    pub(crate) fn release_named_spare(&mut self) {
         let Some((agent, thread)) = self.spare_named.take() else {
             return;
         };
