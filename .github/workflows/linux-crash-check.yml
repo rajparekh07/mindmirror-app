@@ -1,0 +1,52 @@
+name: Linux crash check
+# Temporary, on this branch only: why the app crashed at start on a GitHub runner.
+on:
+  push:
+    branches: [linux-crash-check]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  driver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          lscpu | grep -E "Model name|Flags" | tr ' ' '\n' | grep -vE '^$' | tr '\n' ' '
+          for image in ubuntu:20.04 ubuntu:24.04; do
+            docker run --rm $image bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -q >/dev/null; apt-get install -y -q --no-install-recommends xvfb vulkan-tools mesa-vulkan-drivers >/dev/null 2>&1; Xvfb :9 >/dev/null 2>&1 & sleep 60; export DISPLAY=:9; echo "== '$image'"; vulkaninfo --summary 2>&1 | grep -E "deviceName|driverInfo|rror" | head; timeout 10 vkcube --c 50 2>&1 | tail -3; echo "vkcube: ${PIPESTATUS[0]}"'
+          done
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 1cd621308f80d758d985789f892deaac9ef846f4
+          persist-credentials: false
+      - run: scripts/release-linux.sh "$RUNNER_TEMP/dist"
+        env:
+          MM_LINUX_IMAGE: rust:bullseye@sha256:4730e387a220a08a365c77da3096544dde214f9d796c16284d4be45438cad4a9
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: files
+          path: ${{ runner.temp }}/dist/
+          retention-days: 1
+          compression-level: 0
+      - run: |
+          cat >"$RUNNER_TEMP/dist/look.sh" <<'IN'
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q >/dev/null; apt-get install -y -q --no-install-recommends xvfb gdb >/dev/null 2>&1
+          apt-get install -y -q /files/mindmirror-linux-x86_64.deb >/dev/null 2>&1
+          Xvfb :9 -screen 0 1280x860x24 >/dev/null 2>&1 &
+          sleep 2; export DISPLAY=:9 HOME=/root LANG=C.UTF-8
+          try() { echo "-- $*"; env "$@" timeout 12 mindmirror >/tmp/log 2>&1; echo "exit $? (124 is still open)"; grep -v XDG_RUNTIME /tmp/log | cut -c1-200; }
+          try A=default; try A=again; try RUNE_CPU_FIRST=only; try VK_ICD_FILENAMES=/none
+          timeout 60 gdb -batch -ex run -ex bt -ex "x/3i \$pc" -ex "info registers rip" --args mindmirror 2>&1 | grep -vE "XDG_RUNTIME|New Thread|Thread .* exited" | tail -45 | cut -c1-240
+          IN
+          for image in ubuntu:20.04 ubuntu:24.04; do
+            echo "== $image"
+            docker run --rm --cap-add SYS_PTRACE -v "$RUNNER_TEMP/dist:/files:ro" $image bash /files/look.sh
+          done
