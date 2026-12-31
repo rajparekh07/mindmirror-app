@@ -68,8 +68,7 @@ impl Heights {
     pub fn known(&self, id: &str, a: &Answer, rest: impl Hash) -> Option<f32> {
         let mut h = DefaultHasher::new();
         rest.hash(&mut h);
-        // Everything in the answer, so nothing that shows can be missed.
-        format!("{a:?}").hash(&mut h);
+        look_of(a, &mut h);
         let look = h.finish();
         let mut drawn = self.drawn.borrow_mut();
         let d = drawn.entry(id.to_owned()).or_insert(Drawn {
@@ -86,6 +85,55 @@ impl Heights {
         d.given = height.is_some();
         height
     }
+}
+
+/// Hashes what answer `a` looks like. Every field is named, so a new one has to be sorted into
+/// those that show and those that don't.
+fn look_of(a: &Answer, h: &mut DefaultHasher) {
+    let Answer {
+        body,
+        status,
+        folded,
+        activity,
+        notes,
+        queued,
+        has_ui,
+        proposed,
+        edited,
+        answered,
+        new_cards,
+        lent,
+        only_card,
+        show_text,
+        continued,
+        ending,
+        permissions,
+        always,
+        shown_in_full,
+        allowed,
+        full_access,
+        sign_in,
+        signing_in,
+        setup,
+        // `body` as the editor has it.
+        view: _,
+        // What was asked, and where the answer goes.
+        thread: _,
+        prompt: _,
+        prompt_line: _,
+        edits_first: _,
+        held: _,
+        after_tool: _,
+        own_line: _,
+    } = a;
+    body.hash(h);
+    // Short, or empty in an answer that's done.
+    let flags = (
+        folded, queued, has_ui, proposed, edited, answered, new_cards,
+    );
+    let more = (show_text, continued, ending, signing_in, setup, full_access);
+    format!("{flags:?}{more:?}{status:?}{activity:?}{notes:?}{lent:?}{only_card:?}").hash(h);
+    format!("{permissions:?}{always:?}{shown_in_full:?}{allowed:?}{sign_in:?}").hash(h);
 }
 
 /// Hands `f` how tall the element `key` of answer `id` was laid out. As drawn it can still be on

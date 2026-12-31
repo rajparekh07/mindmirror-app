@@ -538,6 +538,42 @@ fn what_follows_an_answer_stays_right_under_it_while_typing() {
     assert!(still);
 }
 
+/// The answer gets taller and shorter with nothing to say so, as when a font loads late, in the
+/// same frame as a key and with no pause in the typing after it.
+#[test]
+fn an_answer_that_changes_height_while_typing_goes_on_is_never_left_cut_off() {
+    let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
+    rt.poll = Some(crate::poll);
+    caret_after(&mut rt, "After");
+    let one_frame = |rt: &mut Runtime<State>| {
+        rt.key(rune::KeyEvent {
+            key: Key::Text("a".into()),
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+    };
+    let show = |rt: &mut Runtime<State>, text: &str| {
+        let a = rt.state.asks.answers.get_mut("answer:1").expect("it");
+        a.view = crate::editor::markdown::from_markdown(text);
+    };
+    let (gap, short) = below_the_block(&mut rt);
+    for _ in 0..3 {
+        one_frame(&mut rt);
+    }
+    let long = "A longer answer that takes several lines on the page. ".repeat(12);
+    for (text, taller) in [(long.as_str(), true), ("Layers.", false)] {
+        show(&mut rt, text);
+        one_frame(&mut rt);
+        // The next key's frame has it right, and so does every one after it.
+        for key in 2..6 {
+            one_frame(&mut rt);
+            let (g, h) = below_the_block(&mut rt);
+            assert_eq!(h > short + 40.0, taller, "key {key}: {h}, was {short}");
+            assert!((g - gap).abs() < 0.01, "key {key}: {g}, not {gap}");
+        }
+    }
+}
+
 /// A prompt out of sight right under a table, and text put in after the table: the text is a
 /// paragraph of its own, and the prompt stays whole.
 #[test]
