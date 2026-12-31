@@ -17,6 +17,7 @@ use rune::{
     el, icon, row, text, text_input,
 };
 
+use super::height::{block_key, space_key};
 use super::permit::{DETAIL_LINES, DETAIL_MAX, card_text, is_long, kind_action, kind_plural};
 use super::{Answer, Asks, Choice, PermissionAsk, Status};
 use crate::editor::{BODY, Editor, Look, checkbox, heading_spans, table_view, task_state};
@@ -390,7 +391,7 @@ pub fn answer_block<S: 'static>(
     };
 
     let mut block = col()
-        .key(format!("{id}/block"))
+        .key(block_key(id))
         .role("group")
         .label(format!("Answer from {agent}"))
         .w_full()
@@ -421,7 +422,7 @@ pub fn answer_block<S: 'static>(
                     .truncate(),
             )
             .child(fold);
-        return col().py(6.0).w_full().child(block.child(line));
+        return spaced(id, block.child(line));
     }
 
     let said = !a.body.trim().is_empty();
@@ -602,11 +603,12 @@ pub fn answer_block<S: 'static>(
             .child(actions.grow(1.0).min_w(0.0))
             .child(fold),
     );
-    // Margins of its own so the block doesn't touch the lines around it.
-    col()
-        .py(6.0)
-        .w_full()
-        .child(block.child(outer.child(inner)))
+    spaced(id, block.child(outer.child(inner)))
+}
+
+/// `block` with margins of its own, so it doesn't touch the lines around it.
+fn spaced(id: &str, block: El) -> El {
+    col().key(space_key(id)).py(6.0).w_full().child(block)
 }
 
 /// A sign-in button's label: the agent's name for the method, kept to one short line.
