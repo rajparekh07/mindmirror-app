@@ -6,6 +6,8 @@
 //! through [`words`]. On a Mac that changes nothing.
 
 use std::borrow::Cow;
+#[cfg(any(target_os = "linux", test))]
+use std::ffi::OsString;
 
 use rune::{El, Icon, PopupItem, PopupMenu, PopupMenuRequest, Tx};
 use rune_kit::Menu;
@@ -44,6 +46,56 @@ pub fn mac() -> bool {
     return !LINUX_SCENE.get();
     #[cfg(not(test))]
     return rune::is_headless() && !LINUX_SCENE.load(std::sync::atomic::Ordering::Relaxed);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------------------------
+
+/// On an X11 desktop that doesn't set `XAUTHORITY`, starts the app again with it set to the
+/// default. Call it before anything makes a thread or a window.
+///
+/// Without it, libXau writes the path of the display's password file into one buffer that all
+/// threads share. The window and the graphics drivers' loader both connect to the display as the
+/// app starts, each on a thread of its own, and when they met there the app could crash: once in
+/// about 600 starts on GitHub's computers. With it, libXau only reads the variable.
+#[cfg(target_os = "linux")]
+pub fn settle_display_password_file() {
+    use std::env::var_os;
+    use std::os::unix::process::CommandExt;
+
+    let (display, set) = (var_os("DISPLAY"), var_os("XAUTHORITY"));
+    let Some(file) = display_password_file(display, set, var_os("HOME")) else {
+        return;
+    };
+    let Ok(app) = std::env::current_exe() else {
+        return;
+    };
+    // The same process goes on as the new start. It only comes back here if that failed.
+    let failed = std::process::Command::new(app)
+        .args(std::env::args_os().skip(1))
+        .env("XAUTHORITY", file)
+        .exec();
+    eprintln!("mindmirror: couldn't start again with XAUTHORITY set: {failed}");
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn settle_display_password_file() {}
+
+/// The path to set `XAUTHORITY` to: the one libXau would come to. `None` when it's set, even to
+/// nothing, or when there's no X11 display or home folder.
+#[cfg(any(target_os = "linux", test))]
+fn display_password_file(
+    display: Option<OsString>,
+    set: Option<OsString>,
+    home: Option<OsString>,
+) -> Option<OsString> {
+    if set.is_some() || display.is_none_or(|d| d.is_empty()) {
+        return None;
+    }
+    let mut path = home?;
+    path.push("/.Xauthority");
+    Some(path)
 }
 
 // ---------------------------------------------------------------------------------------------

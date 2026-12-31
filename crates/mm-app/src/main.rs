@@ -753,6 +753,7 @@ fn main() {
         );
         std::process::exit(2);
     }
+    desktop::settle_display_password_file();
     let spec = AppSpec::<State> {
         scenes: scenes::ALL,
         setup: Some(setup),

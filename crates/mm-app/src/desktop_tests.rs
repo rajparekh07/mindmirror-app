@@ -270,3 +270,31 @@ fn the_bars_leave_room_for_a_close_button_at_their_end() {
         assert!(at[0] + at[2] <= w - 44.0, "{last} at {at:?}");
     }
 }
+
+#[test]
+fn the_display_password_file_is_named_only_when_the_desktop_did_not() {
+    let file = |display: Option<&str>, set: Option<&str>, home: Option<&str>| {
+        display_password_file(
+            display.map(Into::into),
+            set.map(Into::into),
+            home.map(Into::into),
+        )
+    };
+    let home = Some("/home/sam");
+    assert_eq!(
+        file(Some(":0"), None, home),
+        Some("/home/sam/.Xauthority".into())
+    );
+    assert_eq!(
+        file(Some(":0"), Some("/run/user/1000/gdm/Xauthority"), home),
+        None
+    );
+    assert_eq!(
+        file(Some(":0"), Some(""), home),
+        None,
+        "libXau goes by it when it's empty too"
+    );
+    assert_eq!(file(None, None, home), None, "no X11 display");
+    assert_eq!(file(Some(""), None, home), None);
+    assert_eq!(file(Some(":0"), None, None), None);
+}
