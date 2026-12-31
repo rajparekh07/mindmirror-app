@@ -42,7 +42,7 @@ rune bundle \
   --resource "$licences" \
   --category public.app-category.productivity \
   --min-macos 13.0 \
-  --format app,app-zip,dmg \
+  --format app,app-zip \
   --out-dir "$out"
 
 app="$out/mindmirror.app"
@@ -57,9 +57,9 @@ cmp "$licences" "$app/Contents/Resources/Licences.txt"
 lipo -archs "$app/Contents/MacOS/mm-app" | grep -qw arm64
 codesign --verify --strict --verbose=2 "$app"
 
-# rune bundle names the archives after the binary (mm-app-macos-aarch64.*); use the app's name.
-mv "$out/mm-app-macos-aarch64.dmg" "$out/mindmirror-macos-arm64.dmg"
+# rune bundle names the zip after the binary (mm-app-macos-aarch64.app.zip); use the app's name.
 mv "$out/mm-app-macos-aarch64.app.zip" "$out/mindmirror-macos-arm64.app.zip"
+scripts/make-dmg.sh "$app" "$out/mindmirror-macos-arm64.dmg"
 hdiutil verify "$out/mindmirror-macos-arm64.dmg"
 
 ls -la "$out"
