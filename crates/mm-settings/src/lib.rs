@@ -71,6 +71,14 @@ pub struct Settings {
         deserialize_with = "commands::commands"
     )]
     pub commands: Vec<Command>,
+    /// Look for a newer mindmirror when it opens and once a day. On unless the user turned it off,
+    /// which is the only value written.
+    #[serde(
+        default = "yes",
+        skip_serializing_if = "Clone::clone",
+        deserialize_with = "yes_or_no"
+    )]
+    pub look_for_updates: bool,
     /// Fields this version doesn't know, kept as they were.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -78,6 +86,18 @@ pub struct Settings {
 
 fn version_one() -> u32 {
     1
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Reads a switch. Anything but `true` is off: whoever wrote it didn't want it on.
+fn yes_or_no<'de, D>(d: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Value::deserialize(d)? == Value::Bool(true))
 }
 
 /// One ACP agent mindmirror can start.
@@ -300,6 +320,7 @@ impl Settings {
             default_agent: Some(preset.id.clone()),
             agents: vec![preset],
             commands: Vec::new(),
+            look_for_updates: true,
             extra: Map::new(),
         }
     }

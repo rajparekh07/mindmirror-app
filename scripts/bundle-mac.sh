@@ -4,6 +4,7 @@
 #
 # Usage: scripts/bundle-mac.sh [out-dir]   (default: dist/)
 #   MM_BUILD_VERSION   CFBundleVersion (CI passes the run number; default 1)
+#   MM_TRY_UPDATES=1   a test build that updates from this Mac, not from GitHub (RELEASING.md)
 #
 # The app is signed ad hoc unless APPLE_SIGN_IDENTITY names a Developer ID, so macOS asks before the
 # first open. scripts/release-mac.sh makes the signed and notarized download.
@@ -31,7 +32,7 @@ licences=crates/mm-app/assets/Licences.txt
 
 # Release build of mm-app, wrapped as mindmirror.app with Info.plist, the icon and an ad hoc
 # signature. No --sign-identity: on a Mac, rune bundle signs ad hoc by default.
-rune bundle \
+rune bundle ${MM_TRY_UPDATES:+--features try-updates} \
   --package mm-app \
   --bin mm-app \
   --target "$target" \

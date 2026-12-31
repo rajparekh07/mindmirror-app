@@ -36,6 +36,15 @@ signed and notarized. Intel Macs aren't built yet.
 Notes go in `~/mindmirror`. The first launch puts one there: a short setup guide
 (`crates/mm-app/src/guide.md`) to follow and then delete. It never comes back.
 
+On a Mac, mindmirror updates itself. It looks for a newer version when it opens and once a day, and says so in
+a line under the notes list. Update downloads it, checks it, and starts mindmirror again on the same
+note, once no agent is answering and everything you typed is saved. It installs only a newer
+mindmirror that's signed with the same Developer ID and notarized by Apple. **Check for Updates…** in
+the mindmirror menu looks at once, and Settings (⌘,) > Updates turns the looking off. To look, it asks
+GitHub for the newest release; it sends nothing about you or your notes. mindmirror has to be in your
+Applications folder. A build you make yourself doesn't update itself. Version 0.0.1 can't
+either: download the new one once.
+
 To build the app on your Mac: `scripts/bundle-mac.sh` (needs the `rune` CLI above; output goes to
 `dist/`). A build you make this way isn't signed with a Developer ID. Every push to `main` also
 runs the **Mac app** workflow, which makes the same kind of unsigned build and keeps it for 14 days.
@@ -139,6 +148,7 @@ folder later (Choose… or Use Default) doesn't copy the notes back out of iClou
 | `crates/mm-sandbox` | Runs the JavaScript of an agent's `Canvas` in QuickJS, with no file or network access and strict limits. |
 | `crates/mm-settings` | The settings file: agents, permissions, the notes folder. Also finds an agent's program. |
 | `crates/mm-icloud` | iCloud Drive for the notes: is this Mac signed in, where the notes go, System Settings. |
+| `crates/mm-update` | Looks for a newer mindmirror, checks that it's genuine and puts it in the app's place. |
 | `crates/mm-fake-agent` | A scripted ACP agent for the end-to-end tests. Not shipped. |
 
 `snapshots/` holds a reference picture of every scene `mm-app --list-scenes` prints: the window in

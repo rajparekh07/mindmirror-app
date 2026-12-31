@@ -87,8 +87,9 @@ impl State {
                 // Notes typed earlier while no folder could open come in now.
                 self.recover_unsaved();
                 if std::mem::take(&mut self.first_launch) && new_folder {
-                    self.guide_opened = self.add_guide(&problems);
+                    self.focus_note = self.add_guide(&problems);
                 }
+                self.reopen_note();
                 self.refresh_trash_count();
                 if !problems.is_empty() {
                     let n = problems.len();
@@ -147,6 +148,7 @@ impl State {
             return false;
         }
         self.unsaved_behind |= matches!(self.disk, Disk::Off) || self.waiting_to_save.contains(&id);
+        self.updates.typed(now);
         let Disk::Open(lib) = &mut self.disk else {
             // In memory: keep the Markdown current for search.
             if let Some((md, _)) = note.markdown_now() {

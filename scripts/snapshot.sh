@@ -242,6 +242,12 @@ shot_as png 1000x860 settings-dark settings-dark-contrast RUNE_INCREASE_CONTRAST
 for scene in settings-icloud settings-icloud-dark settings-icloud-synced settings-icloud-signed-out; do
   shot_as both 1000x860 "$scene" "$scene" scripts/scroll-settings.json
 done
+# Settings' Updates section, there too, after a look that found nothing newer. A newer version: the
+# line under the notes list, getting it, waiting for an agent, and the line with the list hidden.
+for scene in settings-updates settings-updates-dark; do
+  shot_as both 1000x860 "$scene" "$scene" scripts/scroll-settings.json
+done
+shot both - update update-dark update-getting update-waiting update-hidden update-hidden-dark
 # @mentions: the picker under the caret, and an ask that mentions an agent and a note.
 shot both 900x700 mention mention-dark mention-search mention-ask
 # Agents people know and one of the user's own in one note: logos and an emoji, no names.
@@ -545,6 +551,21 @@ need settings-icloud-synced $icloud/icloud-actions/icloud-sync-now
 need settings-icloud-signed-out $icloud/icloud-actions/icloud-open-settings
 reject settings-icloud-signed-out $icloud/icloud-actions/icloud-sync \
   "a Mac that isn't signed in to iCloud offers Sync"
+# Updates: the section with its switch and Check Now, and the line about a newer version, never
+# covering the page.
+for scene in settings-updates settings-updates-dark; do
+  need "$scene" $body/update-section window/settings/update/update-text
+  need_match "$scene" '"path": "[^"]*update-switch"' "no switch for looking by itself in $scene"
+  need_match "$scene" '"path": "[^"]*update-version/update-check"' "no Check Now in $scene"
+done
+for scene in update update-dark update-getting update-waiting; do
+  need "$scene" window/sidebar/update/update-act/update-go
+done
+for scene in update-hidden update-hidden-dark; do
+  need "$scene" window/main/update/update-go window/main/update/update-dismiss
+done
+reject settings $body/update-section "the Updates section shows where the app doesn't update"
+reject notes window/sidebar/update "a line about an update shows with nothing to say"
 reject settings $body/icloud-section "the iCloud section shows where there's no iCloud"
 
 # @mentions: the picker with agents and notes, narrowed by a query, and gone after the ask, whose

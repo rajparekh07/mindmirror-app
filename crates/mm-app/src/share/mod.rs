@@ -183,7 +183,6 @@ impl Jobs {
     }
 
     /// Whether a job is still being written.
-    #[cfg(test)]
     pub fn busy(&self) -> bool {
         self.running > 0
     }

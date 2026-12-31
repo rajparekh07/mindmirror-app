@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 edition = "2024"
 license = "MIT"
-version = "0.0.1"
+version = "0.0.2"
 publish = false
 
 [workspace.dependencies]
@@ -26,6 +26,7 @@ mm-mcp = { path = "crates/mm-mcp" }
 mm-settings = { path = "crates/mm-settings" }
 mm-sandbox = { path = "crates/mm-sandbox" }
 mm-icloud = { path = "crates/mm-icloud" }
+mm-update = { path = "crates/mm-update" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -41,7 +41,7 @@ pub(crate) use agents::{checked, draft_checked};
 pub use check::{Found, SignIn, Step};
 pub use launch::{agent_connector, named_link, preset};
 pub use prefs::Prefs;
-pub(crate) use view::danger;
+pub(crate) use view::{BODY, button, danger, group, hairline, section};
 pub use view::{Room, view};
 #[cfg(test)]
 pub use wording::describe;

@@ -1,6 +1,6 @@
 //! A scriptable ACP agent for mindmirror's end-to-end tests.
 //!
-//! Real agents (Claude Code, Codex and the rest) need a signed-in account, so the cloud checks
+//! Real agents (Claude Code, Codex and the rest) need a signed-in account, so the checks
 //! can't run them. This one speaks ACP v1 as JSON-RPC lines over stdio, like they do, and does
 //! what a script tells it. The app starts it like any agent in settings, so a test drives the
 //! whole app: the agent process, the ACP link, mindmirror's own MCP server and the notes folder.

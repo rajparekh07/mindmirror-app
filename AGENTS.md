@@ -92,6 +92,12 @@ default agent when the window opens and keeps one session open ahead of the next
 - `crates/mm-icloud`: iCloud Drive for the notes: whether this Mac is signed in with iCloud Drive
   on, where iCloud Drive keeps the notes (`iCloud Drive/mindmirror`), opening System Settings to
   sign in, and asking macOS to download notes still only in iCloud. No UI, no mindmirror crates.
+- `crates/mm-update`: updating the app: the release's facts and download (with macOS's own `curl`),
+  every check of a new app (`src/genuine.rs`), and the swap (`src/place.rs`). Its docs say what it
+  trusts: only the Developer ID signature and Apple's notarization, never the address. No setting,
+  file or environment variable may change where updates come from, and nothing an agent can call may
+  start one. No UI, no mindmirror crates; when to look, to say so and to restart is in mm-app's
+  `src/updates.rs`.
 - `crates/mm-fake-agent`: a scriptable ACP agent for the end-to-end tests
   (`crates/mm-app/src/e2e_tests/`), which start the whole app against it as a real process. A
   test tool, never shipped; no other crate depends on it. The end-to-end tests run the built

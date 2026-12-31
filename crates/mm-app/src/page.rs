@@ -15,7 +15,7 @@ use crate::state::{Disk, State, asks_of, editor_of, ui_of};
 use crate::{ACTIONS, FIND_ACTS, HISTORY_ACTS, TOOLS};
 use crate::{
     agent_ui, agent_window, ask, board, card_preview, commands, editor, find, folders, guide,
-    history, logos, mention, settings, share, shell, toolbar, trash_view,
+    history, logos, mention, settings, share, shell, toolbar, trash_view, updates,
 };
 
 /// Page width and side padding, as `view` lays the page out.
@@ -388,6 +388,12 @@ pub(super) fn view(s: &State, cx: &mut Cx<State>) -> El {
     win.children(settings::view(s, &chrome, dark, room))
 }
 
+/// The line about a newer version, when this is its place. Settings show it themselves.
+fn updates_line(s: &State, c: &Chrome, place: updates::Place, here: bool) -> Option<El> {
+    let here = here && !s.prefs.open;
+    here.then(|| updates::line(&s.updates, c, place)).flatten()
+}
+
 /// The list and the page, with what floats over them.
 fn window(s: &State, cx: &mut Cx<State>, dark: bool, chrome: &Chrome) -> El {
     let look = Look::new(dark);
@@ -519,6 +525,7 @@ fn window(s: &State, cx: &mut Cx<State>, dark: bool, chrome: &Chrome) -> El {
         deleted: s.trash.count,
         trash: s.trash.shown.then(|| trash_view::sidebar(s, chrome)),
         folders: folders::block(s, chrome),
+        update: updates_line(s, chrome, updates::Place::List, s.sidebar),
         clock: &clock,
     };
     let margin = (!margin.is_empty()).then(|| col().w_full().gap(12.0).children(margin));
@@ -530,6 +537,7 @@ fn window(s: &State, cx: &mut Cx<State>, dark: bool, chrome: &Chrome) -> El {
         glass,
         tools,
         search: None,
+        update: updates_line(s, chrome, updates::Place::Bottom, !s.sidebar),
     };
     let mut win = shell::window(chrome, list, bar, page, margin, toggle, &ACTIONS);
     // The agent window hangs from where it was opened, over everything.

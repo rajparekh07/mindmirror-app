@@ -28,6 +28,9 @@
 //! [`commands`]). Right-click in a note's text and pick "Ask
 //! {agent}…", or right-click an answer or its cards, for the agent window (see [`agent_window`]).
 //!
+//! The app updates itself: "Check for Updates…" in its menu, a line in the window when there's a
+//! newer version, and a switch in settings (see [`updates`]).
+//!
 //! Every ask, its answer, the tools the agent used and whether the answer was kept go into the
 //! note's history (`.mindmirror/history/<note-id>.jsonl`, see [`history`]), never into the note.
 //!
@@ -86,6 +89,7 @@ mod timing;
 mod toolbar;
 mod trash_view;
 mod unsaved;
+mod updates;
 mod zoom;
 
 #[cfg(test)]
@@ -392,8 +396,8 @@ impl State {
         let now = Instant::now();
         let mut changed = self.open_disk();
         changed |= self.pick_up_settings(now, false);
-        if std::mem::take(&mut self.guide_opened) {
-            // The guide opens ready to ask from, as a new note opens ready to type in.
+        if std::mem::take(&mut self.focus_note) {
+            // As a new note opens ready to type in.
             tx.focus("note", false);
         }
         changed |= self.trash.keep_read_only();
@@ -507,6 +511,8 @@ impl State {
         if let Err(e) = self.prefs.file.save() {
             eprintln!("mindmirror: {e}");
         }
+        // Last, since it can take a moment.
+        self.quit_updates();
     }
 
     /// The agent link follows the settings, without touching the notes folder.
@@ -603,6 +609,7 @@ fn setup(s: &mut State, wake: Waker) {
     images.wait_for_svgs(rune::is_headless());
     s.card_images = Some(Rc::new(images));
     s.prefs.wake = Some(wake.clone());
+    s.updates.set_waker(wake.clone());
     s.asks.set_waker(wake);
 }
 
@@ -622,7 +629,8 @@ fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
     let settings = s.poll_settings();
     let shared = share::poll(s, tx);
     let found = poll_find(s, tx);
-    answers || offered || images || cards || notes || settings || shared || found
+    let updates = s.poll_updates(Instant::now(), tx);
+    updates || answers || offered || images || cards || notes || settings || shared || found
 }
 
 /// Find in Note: keeps the current match with the note's text and the query, and scrolls the
@@ -699,6 +707,11 @@ fn main() {
     if args.first().is_some_and(|a| a == "compare-snapshots") {
         std::process::exit(snapshot_compare::run(&args[1..]));
     }
+    // `mindmirror check-release DIR VERSION`: scripts/release-mac.sh's check that people on
+    // VERSION can update to the release in DIR. No window.
+    if args.first().is_some_and(|a| a == "check-release") {
+        std::process::exit(updates::check_release(&args[1..]));
+    }
     // Started with a session token but without `mcp`: a launch meant for the MCP server. Don't
     // open a second window where an agent expects MCP on stdout.
     if std::env::var_os(mm_mcp::TOKEN_ENV).is_some() {
@@ -717,7 +730,9 @@ fn main() {
         ..AppSpec::new("mindmirror", (1000.0, 680.0), State::on_disk, view)
     };
     let mut app = App::new(spec).titlebar(titlebar());
-    for item in std::iter::once(licences::app_menu())
+    for item in (updates::UPDATES.then(updates::app_menu))
+        .into_iter()
+        .chain([licences::app_menu()])
         .chain(settings::app_menu())
         .chain(file_menu())
         .chain(zoom_menu())

@@ -24,3 +24,4 @@ mod mentions;
 mod models;
 mod settings_close;
 mod timing;
+mod updates;

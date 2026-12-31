@@ -305,3 +305,24 @@ fn only_the_user_can_read_the_saved_file() {
     file.save().unwrap();
     assert_eq!(mode(), 0o600);
 }
+
+#[test]
+fn looking_for_updates_is_on_until_the_file_says_otherwise() {
+    let read = |json: &str| Settings::from_json(json).unwrap().look_for_updates;
+    assert!(read("{}"));
+    assert!(read(r#"{"look_for_updates": true}"#));
+    assert!(!read(r#"{"look_for_updates": false}"#));
+    // Whoever wrote something else there most likely meant no.
+    assert!(!read(r#"{"look_for_updates": "no"}"#));
+    assert!(!read(r#"{"look_for_updates": null}"#));
+    // Only a no is written.
+    let mut s = Settings::from_json("{}").unwrap();
+    assert!(
+        !serde_json::to_string(&s)
+            .unwrap()
+            .contains("look_for_updates")
+    );
+    s.look_for_updates = false;
+    let kept = serde_json::to_string(&s).unwrap();
+    assert!(kept.contains(r#""look_for_updates":false"#), "{kept}");
+}

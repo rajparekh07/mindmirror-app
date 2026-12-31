@@ -148,6 +148,8 @@ pub struct Bar {
     pub share: Option<El>,
     /// Search in the note, in a round capsule at the bar's end. A slot for its own change.
     pub search: Option<El>,
+    /// The line about a newer version, under the page while the list is hidden.
+    pub update: Option<El>,
 }
 
 /// What the sidebar shows.
@@ -166,6 +168,8 @@ pub struct List<'a> {
     pub clock: &'a crate::dates::Clock,
     /// The folder list, over the notes, when there are folders.
     pub folders: Option<El>,
+    /// A line about a newer version of the app, under everything else.
+    pub update: Option<El>,
 }
 
 /// The whole window: the sidebar (when shown), and the page column holding `page`, with the
@@ -311,7 +315,7 @@ fn sidebar<S: 'static>(c: &Chrome, l: List, leading: f32, act: &Actions<S>) -> E
         .child(bar)
         .children(
             match l.trash {
-                Some(trash) => vec![status_or_none(c, l.status), Some(trash)],
+                Some(trash) => vec![status_or_none(c, l.status), Some(trash), l.update],
                 None => vec![
                     Some(search_field(c, l.query, act.query)),
                     status_or_none(c, l.status),
@@ -319,6 +323,7 @@ fn sidebar<S: 'static>(c: &Chrome, l: List, leading: f32, act: &Actions<S>) -> E
                     Some(list.scroll(ScrollSpec::default()).grow(1.0).min_h(0.0)),
                     (l.deleted > 0)
                         .then(|| crate::trash_view::footer(c, l.deleted, act.show_trash)),
+                    l.update,
                 ],
             }
             .into_iter()
@@ -537,6 +542,7 @@ fn main<S: 'static>(
         .on_magnify(act.magnify)
         .child(bar)
         .child(body)
+        .children(slots.update)
 }
 
 /// Width of the margin column beside the page, where agents' margin cards go.

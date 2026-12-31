@@ -18,7 +18,7 @@ use crate::library::Library;
 use crate::notes::{NoteId, Notes};
 use crate::{
     agent_window, ask, board, card_preview, commands, dates, duplicate, find, folders, mention,
-    settings, share, trash_view, unsaved, zoom,
+    settings, share, trash_view, unsaved, updates, zoom,
 };
 
 /// The environment variable naming the notes folder.
@@ -133,8 +133,11 @@ pub(crate) struct State {
     /// There was no settings file when the app started, and no notes folder has opened yet: the
     /// first one gets the setup guide if it's new (see [`crate::guide`]).
     pub(super) first_launch: bool,
-    /// The setup guide was just written and opened.
-    pub(super) guide_opened: bool,
+    /// The note takes the keys on the next frame: the setup guide was just written, or the app
+    /// started again after an update.
+    pub(super) focus_note: bool,
+    /// A newer version of the app (see [`crate::updates`]).
+    pub(super) updates: updates::Updates,
 }
 
 /// How long a note stays open before its earlier session is loaded ahead of its first ask.
@@ -216,7 +219,8 @@ impl Default for State {
             find: find::Find::default(),
             folders: folders::Folders::default(),
             first_launch: false,
-            guide_opened: false,
+            focus_note: false,
+            updates: updates::Updates::default(),
         }
     }
 }
@@ -239,6 +243,7 @@ impl State {
             .map(|dir| mm_store::Unsaved::new(dir.join(unsaved::FOLDER)));
         let mut s = State::starting(prefs, named, ask::Permissions::from_settings());
         s.unsaved = unsaved;
+        s.updates.on = updates::UPDATES && !rune::is_headless();
         if !ask::agents_may_start() {
             // Nothing for an agent that won't run: no session ahead of the first ask, no tool
             // server, and so no skill files in the notes folder.

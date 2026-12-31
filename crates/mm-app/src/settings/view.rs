@@ -11,10 +11,11 @@ use super::wording::{shown_name, shown_path, tilde};
 use super::{icloud, icons, pages};
 use crate::State;
 use crate::shell::{BAR_H, Chrome};
+use crate::updates;
 
 pub(super) const TITLE: TextStyle = TextStyle::new(13.0, 700.0).lh(17.0);
 pub(super) const HEADING: TextStyle = TextStyle::new(15.0, 700.0).lh(20.0);
-pub(super) const BODY: TextStyle = TextStyle::new(13.0, 400.0).lh(18.0);
+pub(crate) const BODY: TextStyle = TextStyle::new(13.0, 400.0).lh(18.0);
 pub(super) const SMALL: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
 pub(super) const LABEL: TextStyle = TextStyle::new(13.0, 400.0).lh(17.0);
 pub(super) const BUTTON: TextStyle = TextStyle::new(13.0, 500.0).lh(17.0);
@@ -29,7 +30,7 @@ pub(crate) fn danger(dark: bool) -> Color {
     }
 }
 
-pub(super) fn group(c: &Chrome) -> El {
+pub(crate) fn group(c: &Chrome) -> El {
     // White cards on the window's grey, as macOS Settings groups its rows.
     col()
         .w_full()
@@ -38,7 +39,7 @@ pub(super) fn group(c: &Chrome) -> El {
         .border(1.0, c.separator)
 }
 
-pub(super) fn button(
+pub(crate) fn button(
     c: &Chrome,
     key: impl Into<String>,
     label: &str,
@@ -72,7 +73,7 @@ pub(super) fn button_in(
         .child(text(label.to_owned()).font(BUTTON).color(color))
 }
 
-pub(super) fn section(title: &str, caption: &str, c: &Chrome) -> El {
+pub(crate) fn section(title: &str, caption: &str, c: &Chrome) -> El {
     col()
         .gap(2.0)
         .px(4.0)
@@ -90,7 +91,7 @@ pub(super) fn section(title: &str, caption: &str, c: &Chrome) -> El {
         )
 }
 
-pub(super) fn hairline(c: &Chrome) -> El {
+pub(crate) fn hairline(c: &Chrome) -> El {
     el().w_full().h(1.0).fill(c.separator)
 }
 
@@ -333,6 +334,7 @@ fn panel(s: &State, c: &Chrome, dark: bool, room: Room) -> El {
                 .child(body)
                 .scroll(ScrollSpec::default()),
         )
+        .children(updates::line(&s.updates, c, updates::Place::Panel))
 }
 
 /// The column a settings page's content goes in.
@@ -347,13 +349,16 @@ fn page_body() -> El {
         .gap(28.0)
 }
 
-/// The first page: the agents, the notes folder and iCloud.
+/// The first page: the agents, the notes folder, iCloud and updates.
 fn first(s: &State, c: &Chrome, dark: bool) -> El {
     let mut body = page_body()
         .child(pages::lists(s, c, dark))
         .child(folder(s, c));
     if let Some(sync) = icloud::view(s, c, dark) {
         body = body.child(sync);
+    }
+    if let Some(updates) = updates::section(s, c, dark) {
+        body = body.child(updates);
     }
     let mut foot = col().key("settings-foot").gap(4.0).px(4.0);
     if let Some(problem) = &s.prefs.problem {
