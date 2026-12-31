@@ -11,7 +11,7 @@
 //!
 //! Images and attachments are pills too (see [`media`]): an image drawn full width on its own
 //! line, a file as a chip that opens it. Paste or drop them in; [`attach`] copies each file into
-//! the note's assets folder first.
+//! the note's assets folder first. [`copy_image`] copies a picture out of the note.
 //!
 //! Ways to format, besides ⌘B and ⌘I (Rune's own):
 //! - Markdown as you type, at the start of a line: `# ` `## ` `### ` headings, `- ` `* ` bullets,
@@ -27,6 +27,9 @@
 
 pub mod attach;
 pub mod attachments;
+pub mod copy_image;
+#[cfg(test)]
+mod copy_image_tests;
 pub mod format;
 #[cfg(test)]
 mod format_tests;
@@ -75,6 +78,8 @@ pub struct Editor {
     pub doc: TextEdit,
     /// The table cell being edited, if any (see [`table`]).
     pub cell: table::CellEdit,
+    /// The picture the pointer is pressed on (see [`copy_image`]).
+    pub pressed_picture: Option<String>,
 }
 
 impl Default for Editor {
@@ -124,6 +129,7 @@ impl Editor {
         Editor {
             doc,
             cell: table::CellEdit::default(),
+            pressed_picture: None,
         }
     }
 

@@ -147,7 +147,7 @@ pub fn page<S: 'static>(v: &HistoryView, shown: &Shown, look: &Look, acts: &Acts
         );
     } else if n == 0 {
         list = list.child(
-            text("Nothing asked in this note yet. Press ⌘Return on a line to ask, and each ask and its answer is kept here.")
+            text(crate::desktop::words("Nothing asked in this note yet. Press ⌘Return on a line to ask, and each ask and its answer is kept here."))
                 .key("empty")
                 .font(PREVIEW)
                 .color(look.secondary)

@@ -302,7 +302,7 @@ pub fn view(s: &State, id: &str, cards: Vec<(String, El)>, look: &Look, width: f
                         .child(insert),
                 )
                 .on_secondary_press(move |s: &mut State, at, tx: &mut Tx| {
-                    crate::agent_window::card_menu(s, &menu, at, tx)
+                    crate::copy_card::menu(s, &menu, dark, at, tx)
                 }),
         );
     }

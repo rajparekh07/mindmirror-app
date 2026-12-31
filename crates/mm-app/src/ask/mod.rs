@@ -583,6 +583,9 @@ pub struct Asks {
     pub warm: bool,
     /// The thread whose session was opened ahead: the next new thread to the default agent.
     spare: Option<ThreadId>,
+    /// The session opened ahead for an agent other than the default, when the agent window opened
+    /// for it ([`Asks::warm_named`]): that agent's id and the thread its next new ask takes.
+    spare_named: Option<(String, ThreadId)>,
     /// Open a new [`Asks::spare`] on the next poll: at the start, after one is taken, and after
     /// the default agent changes.
     rewarm: bool,
@@ -806,6 +809,7 @@ impl Asks {
             mcp_auto: false,
             warm: false,
             spare: None,
+            spare_named: None,
             rewarm: true,
             resumed_ahead: None,
             note: String::new(),

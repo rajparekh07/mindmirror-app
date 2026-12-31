@@ -10,8 +10,8 @@
 //!   follow-up ([`crate::ask::Asks::follow_up`]), and the reply streams into the same block, so
 //!   "make the bars blue" changes the card that was clicked. A line that already has an answer
 //!   counts as that answer.
-//! - Right-click on a card in the note or in the preview, or its small pencil button, opens the
-//!   window for that card ([`Target::Card`]): the agent is sent the card as it is now, and its
+//! - "Ask {agent}…" in the menu of a card in the note or in the preview ([`crate::copy_card`]),
+//!   or the card's small pencil button, opens the window for that card ([`Target::Card`]): the agent is sent the card as it is now, and its
 //!   answer changes that card where it is ([`State::ask_card`]).
 //! - Typing `@` in a note and picking an agent (Return, Tab or a click) takes the typed `@query`
 //!   out again, so the note reads as it did before the `@`, and opens the window just under the
@@ -22,6 +22,9 @@
 //! - Picking a slash command that needs words opens the window to ask for them
 //!   ([`crate::commands`]): Send runs the command with what's typed. A request typed here that
 //!   starts with a command's name (`/shorten`) runs that command.
+//! - ⇧⌘Return, or Edit › Ask Agent…, opens it from anywhere in the app for the caret's line, just
+//!   under it ([`State::toggle_agent_window`]), or for the board while that's what shows. Pressed
+//!   again, it closes it.
 //! - Return sends, Esc or a click outside closes. Empty text sends nothing.
 //! - Under the text box, a small line names the agent's model, effort and access; each opens its
 //!   own choices (see [`crate::agent_picker::window_row`]).
@@ -33,8 +36,8 @@
 //! only blurs what is behind the app's window, so it can't be used for a pop-up inside it.
 
 use rune::{
-    Align, BackdropBlur, El, FieldMenuContext, PointerPress, PopupEntry, PopupItem, PopupMenu,
-    Shadow, Side, TextEdit, TextStyle, Tx, col, row, text, text_input,
+    Align, BackdropBlur, El, FieldMenuContext, PointerPress, PopupItem, PopupMenu, Shadow, Side,
+    TextEdit, TextStyle, Tx, col, row, text, text_input,
 };
 
 use crate::State;
@@ -46,6 +49,9 @@ use crate::notes::NoteId;
 
 /// The menu item that opens the window.
 pub const ITEM: &str = "mm-ask-agent";
+/// The key that opens the window, as Rune writes it: ⇧⌘Return (Ctrl+Shift+Enter off macOS), next
+/// to ⌘Return, which asks without it.
+pub const KEYS: &str = "mod+shift+enter";
 /// The window's width.
 pub const WIDTH: f32 = 340.0;
 /// The window's field, for focus.
@@ -108,29 +114,12 @@ pub struct AgentWindow {
 pub fn with_item(menu: PopupMenu, agent: &str, commands: PopupMenu) -> PopupMenu {
     let title = format!("Ask {agent}…");
     let mut out = PopupMenu::new()
-        .item(PopupItem::new(ITEM, title))
+        .item(crate::menus::with_keys(PopupItem::new(ITEM, title), KEYS))
         .submenu("Commands", commands);
     if !menu.entries().is_empty() {
         out = out.separator();
     }
-    for entry in menu.entries() {
-        out = match entry {
-            PopupEntry::Item(item) => out.item(item.clone()),
-            PopupEntry::Separator => out.separator(),
-            PopupEntry::Submenu {
-                title,
-                menu,
-                enabled,
-            } => out.submenu_enabled(title.clone(), menu.clone(), *enabled),
-            _ => out,
-        };
-    }
-    out.selected = menu.selected.clone();
-    out.access_key = menu.access_key;
-    match menu.menu_style() {
-        Some(style) => out.style(style.clone()),
-        None => out,
-    }
+    crate::menus::append(out, &menu, |_| None)
 }
 
 /// The note text's menu: "Ask {agent}…" first, for the line right-clicked.
@@ -310,6 +299,12 @@ impl State {
         self.agent_text.focused = true;
         self.notes.open_mut().editor.doc.focused = false;
         self.picker = crate::mention::Picker::default();
+        // The agent starts while the user types, so Send doesn't wait for it.
+        if !matches!(target, Target::Answer(_))
+            && let Some(agent) = crate::agent_picker::window_agent_id(self, &target)
+        {
+            self.asks.warm_named(&agent);
+        }
         self.agent_window = Some(AgentWindow {
             at: (line[0], line[1]),
             line_h: line[3].max(0.0),
@@ -318,6 +313,44 @@ impl State {
             command: None,
         });
         tx.focus(FIELD, false);
+    }
+
+    /// ⇧⌘Return: opens the window for the caret's line, or closes the one that's open. From the
+    /// History view or Recently Deleted it goes back to the note first. Settings and the window
+    /// for a command of the user's own keep what's being typed in them: nothing opens over those.
+    /// True when it did either.
+    pub(crate) fn toggle_agent_window(&mut self, tx: &mut Tx) -> bool {
+        if self.agent_window.is_some() {
+            self.close_agent_window(tx);
+            return true;
+        }
+        if self.prefs.open || self.custom.is_some() {
+            return false;
+        }
+        if self.history_view.is_some() {
+            self.toggle_history();
+        }
+        self.trash.shown = false;
+        let open = self.notes.open();
+        let at = open.editor.doc.focus;
+        // A board in place of the text has no line to ask from: the board is what's asked about.
+        let target = match crate::board::showing(&open.ui) {
+            Some(sf) => Target::Card(sf.id.clone()),
+            None => self.line_target(at),
+        };
+        tx.text_line("note", at, move |s: &mut State, line, tx: &mut Tx| {
+            if let Some(line) = line {
+                let [x, y, _, h] = line.rect;
+                return s.open_agent_window_over([x, y, 0.0, h], target, tx);
+            }
+            // The text wasn't on the page (a board, the History view): at the page's top.
+            tx.read_layout("page", move |s: &mut State, page, tx: &mut Tx| {
+                let [x, y, w, _] = page.unwrap_or([0.0; 4]);
+                let x = x + ((w - WIDTH) / 2.0).max(0.0);
+                s.open_agent_window_over([x, y.max(crate::shell::BAR_H), 0.0, 0.0], target, tx);
+            });
+        });
+        true
     }
 
     /// Opens the window for `target` just under the line kept in `picker_caret` (see
@@ -359,6 +392,7 @@ impl State {
     /// Closes the window without sending, focus back in the note.
     pub(crate) fn close_agent_window(&mut self, tx: &mut Tx) {
         if self.agent_window.take().is_some() {
+            self.asks.release_named_spare();
             self.back_to_note(tx);
         }
     }
@@ -372,6 +406,15 @@ impl State {
     /// Send: asks with what was typed, then closes. Empty text sends nothing and keeps the
     /// window open. True when something was asked.
     pub(crate) fn send_agent_window(&mut self, tx: &mut Tx) -> bool {
+        let asked = self.ask_from_window(tx);
+        if self.agent_window.is_none() {
+            // The ask took the session opened for the window, or went to one it had already.
+            self.asks.release_named_spare();
+        }
+        asked
+    }
+
+    fn ask_from_window(&mut self, tx: &mut Tx) -> bool {
         let Some(w) = &self.agent_window else {
             return false;
         };
@@ -437,16 +480,20 @@ pub fn view(s: &State, look: &Look, system: System) -> Option<El> {
         .gap(8.0)
         .radius(RADIUS);
     panel = surface(panel, look, system)
-        .modal_tx(true, |s: &mut State, tx: &mut Tx| s.close_agent_window(tx));
+        .modal_tx(true, |s: &mut State, tx: &mut Tx| s.close_agent_window(tx))
+        // The page behind a modal hears no keys.
+        .on_key_preview(crate::keys::agent_window_key);
 
     let Some(name) = agent else {
         panel = panel.child(
-            text("No agent is set up. Add one in Settings (⌘,).")
-                .key("agent-window-no-agent")
-                .role("status")
-                .font(NOTE)
-                .color(look.secondary)
-                .wrap(),
+            text(crate::desktop::words(
+                "No agent is set up. Add one in Settings (⌘,).",
+            ))
+            .key("agent-window-no-agent")
+            .role("status")
+            .font(NOTE)
+            .color(look.secondary)
+            .wrap(),
         );
         return Some(place(panel, w));
     };

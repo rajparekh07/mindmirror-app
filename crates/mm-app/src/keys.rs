@@ -15,6 +15,15 @@ fn is_history_key(ev: &KeyEvent) -> bool {
     ev.is_command('y') && !m.shift && !m.alt
 }
 
+/// ⇧⌘Return opens or closes the agent window ([`crate::agent_window::KEYS`]). The whole window
+/// hears it before what has the focus: a one-line field would take it for Return and send.
+pub(super) fn agent_window_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let m = ev.mods;
+    let mac = tx.key_platform() == KeyPlatform::Mac;
+    let ours = ev.key == Key::Enter && m.cmd && m.shift && !m.alt && (!mac || !m.ctrl);
+    ours && s.toggle_agent_window(tx)
+}
+
 /// ⌘Return asks from the caret's line; Esc stops the newest answer still coming in; ⌘Y shows
 /// the note's history (before the editor can take it as Redo). While the @mention picker or the
 /// slash commands' menu is open, it takes Up, Down, Return, Tab and Esc first.
@@ -73,6 +82,9 @@ pub(super) fn history_keys(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
 /// - ⌘N (Ctrl+N off macOS): New Note.
 /// - ⌃⌘S on macOS, the system's Show/Hide Sidebar. Off macOS Ctrl is the primary key, so ⌃⌘S
 ///   would be plain Ctrl+S (Save); Ctrl+Alt+S there instead.
+/// - Ctrl+Q off macOS: Quit.
+/// - ⇧⌘Return (Ctrl+Shift+Enter off macOS): the agent window, also from the list, the History
+///   view and Recently Deleted.
 pub(super) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let m = ev.mods;
     // Esc leaves a whole-note view wherever focus is, unless a field on it is being typed in.
@@ -90,9 +102,17 @@ pub(super) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         settings::toggle(s, tx);
         return true;
     }
+    // A Mac's menu bar has Quit on ⌘Q. Elsewhere there's no menu bar to take the key.
+    if !mac && ev.is_command('q') && only_primary {
+        tx.request_quit();
+        return true;
+    }
     if s.prefs.open {
         // The note is behind settings: its keys wait until they close.
         return false;
+    }
+    if agent_window_key(s, ev, tx) {
+        return true;
     }
     if ev.is_command('n') && only_primary {
         (ACTIONS.new_note)(s, tx);
