@@ -36,7 +36,8 @@ if [[ "$version" == "$published" || "$(printf '%s\n' "$published" "$version" | s
   fail "the version is $version and people have $published already: raise it first"
 fi
 
-# Earlier builds went up to about 140 and a build number must never go down, so this starts at 200.
+# Builds up to 0.0.2 went up to 153 and a build number must never go down, so this starts at 200.
+[[ "$(git rev-parse --is-shallow-repository)" == false ]] || fail "use a full clone: the build number counts the commits"
 export MM_BUILD_VERSION="${MM_BUILD_VERSION:-$((200 + $(git rev-list --count HEAD)))}"
 
 # Keep this Mac's folder names out of the binary. Later mappings win, so the broadest comes first.

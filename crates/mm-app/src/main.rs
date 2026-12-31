@@ -76,6 +76,7 @@ mod menus;
 mod merge;
 mod notes;
 mod page;
+mod panic_log;
 mod proposal;
 mod saving;
 mod scenes;

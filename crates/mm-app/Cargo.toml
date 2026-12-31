@@ -14,7 +14,7 @@ unicode-normalization = "0.1.26"
 rune = { workspace = true, default-features = true, features = ["jpeg-encode", "native-file-dialog"] }
 # The menus Rune has no system ones for on Linux, drawn in the window (`src/desktop.rs`). The same
 # kit mm-ui draws cards with, at the same revision; `rune pins sync` updates both.
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "a29d16a1a9afc0e76fe28f85fd63ccce846ae600", default-features = false, features = ["menu"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f", default-features = false, features = ["menu"] }
 # The PDF export: shaping and outlines of text the PDF's base fonts lack, the computer's fonts
 # to draw it with, and compressing the file. Rune's own crates, already built as part of rune.
 rune-font.workspace = true

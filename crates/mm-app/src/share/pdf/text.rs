@@ -98,6 +98,26 @@ impl Span {
     }
 }
 
+/// The width of the longest word in `spans`: what a column needs so no word breaks.
+pub(super) fn longest_word(spans: &[Span], size: f32) -> f32 {
+    let (mut longest, mut word) = (0.0_f32, 0.0);
+    for s in spans {
+        if s.run.is_some() {
+            word += s.width(size);
+            continue;
+        }
+        for &b in &s.text {
+            if b == b' ' {
+                longest = longest.max(word);
+                word = 0.0;
+            } else {
+                word += s.face.width(b) * size;
+            }
+        }
+    }
+    longest.max(word)
+}
+
 /// One laid-out line: spans with their x offsets from the line's start.
 pub(super) type Line = Vec<(f32, Span)>;
 
@@ -311,7 +331,8 @@ const NO_BREAK: u8 = 0xa0;
 const TAB: usize = 4;
 
 /// One line of code laid out in lines no wider than `max`, its indentation and runs of spaces
-/// kept and its tabs taken to their stops. An empty line is one empty line.
+/// kept and its tabs taken to their stops. The lines it wraps to keep its indentation too, unless
+/// that takes more than half the width. An empty line is one empty line.
 pub(super) fn wrap_code(code: &str, size: f32, max: f32, fb: &mut Fallback) -> Vec<Line> {
     let mut text = String::with_capacity(code.len());
     let mut column = 0;
@@ -320,11 +341,19 @@ pub(super) fn wrap_code(code: &str, size: f32, max: f32, fb: &mut Fallback) -> V
         text.extend(std::iter::repeat_n(if c == '\t' { ' ' } else { c }, n));
         column += n;
     }
+    let lead = text.len() - text.trim_start_matches(' ').len();
+    let space = Face::Code.width(b' ') * size;
+    let hang = if lead as f32 * space <= max / 2.0 {
+        lead
+    } else {
+        0
+    };
+    let hang_w = hang as f32 * space;
     // Only the last space of a run after some code is a place to break the line at. The others
     // hold together, so `wrap` keeps them.
     let mut spans = Vec::new();
     let mut held = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
+    let mut chars = text[hang..].chars().peekable();
     let mut indent = true;
     while let Some(c) = chars.next() {
         indent &= c == ' ';
@@ -332,7 +361,12 @@ pub(super) fn wrap_code(code: &str, size: f32, max: f32, fb: &mut Fallback) -> V
         held.push(if hold { char::from(NO_BREAK) } else { c });
     }
     plain(&mut spans, &held, Face::Code, false, fb);
-    let mut lines = wrap(&spans, size, max);
+    let mut lines = wrap(&spans, size, max - hang_w);
+    if hang > 0 {
+        for line in &mut lines {
+            indent_line(line, hang, hang_w);
+        }
+    }
     // Plain spaces again, so code copied out of the PDF still runs.
     for b in lines.iter_mut().flatten().flat_map(|(_, s)| &mut s.text) {
         if *b == NO_BREAK {
@@ -343,6 +377,21 @@ pub(super) fn wrap_code(code: &str, size: f32, max: f32, fb: &mut Fallback) -> V
         lines.push(Vec::new());
     }
     lines
+}
+
+/// Puts `n` spaces of code, `w` wide, before what's on `line`.
+fn indent_line(line: &mut Line, n: usize, w: f32) {
+    for (x, _) in line.iter_mut() {
+        *x += w;
+    }
+    let spaces = vec![b' '; n];
+    match line.first_mut() {
+        Some((x, first)) if first.run.is_none() => {
+            *x = 0.0;
+            first.text.splice(..0, spaces);
+        }
+        _ => line.insert(0, (0.0, Span::ansi(spaces, Face::Code, false))),
+    }
 }
 
 /// Lays `spans` out in lines no wider than `max`, breaking at spaces, and inside a word only

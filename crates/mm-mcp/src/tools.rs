@@ -43,6 +43,14 @@ pub const UI_SHOW_EXAMPLE: &str = r#"{"messages": [{"version": "1.0", "createSur
   {"id": "go_label", "component": "Text", "text": "Done"}
 ], "dataModel": {"socks": false}}}]}"#;
 
+/// How much of a tool's description Claude Code gives the agent, in UTF-16 units: it cuts off the
+/// rest without a word. What a card can't do without comes before this.
+pub const READ_FIRST: usize = 2048;
+
+/// The smallest `ui_show` call with a value in it, at the start of the tool description, where
+/// every agent reads it. A test checks it parses and applies.
+const UI_SHOW_SHORT_EXAMPLE: &str = r#"{"messages":[{"version":"1.0","createSurface":{"surfaceId":"packing","components":[{"id":"root","component":"Column","children":["title","socks"]},{"id":"title","component":"Text","text":"Packing list"},{"id":"socks","component":"CheckBox","label":"Socks","value":{"@path":"/socks"}}],"dataModel":{"socks":false}}}]}"#;
+
 /// A `ui_show` call drawing a table bound to the data model, shown to agents in the tool
 /// description. A test checks it parses and applies.
 pub const UI_SHOW_TABLE_EXAMPLE: &str = r#"{"messages": [{"version": "1.0", "createSurface": {"surfaceId": "expenses", "components": [
@@ -165,18 +173,24 @@ fn kit_lines() -> String {
     out.join("\n")
 }
 
-/// The `ui_show` description: the guided-UI rule, then the catalog and its rules, so agents know
-/// what they can use.
+/// The `ui_show` description. An agent may read only its first [`READ_FIRST`] characters, so it
+/// starts with what a card needs: the main rule, an example and every component's name. The
+/// guided-UI rule, the catalog and its rules follow.
 pub fn ui_show_description() -> String {
     format!(
-        "Show UI in the user's note. Send A2UI v1.0 messages (createSurface, updateComponents, \
-updateDataModel); mindmirror draws them with native components. For anything they can't build \
-(a chart, a diagram, a small game, a custom widget) use a Canvas: an SVG drawing, made interactive \
-with a small sandboxed script if you like.\n\
+        "Show UI in the user's note. When the user asks you to make or show something, call this \
+and write no text around it. Send A2UI v1.0 messages; mindmirror draws them with native \
+components. The components are a flat list and the one with id \"root\" is drawn:\n\
+{UI_SHOW_SHORT_EXAMPLE}\n\
+Components: {}. For anything else (a drawing, a small game) use a Canvas: an SVG, with a script \
+if you like.\n\
+A rejected call says what each component takes: fix it and send it all again. The mindmirror-ui \
+skill has the full reference, and so does the rest of this.\n\
 \n\
 {UI_GUIDE}\n\
 \n\
 {}",
+        catalog_components().join(", "),
         ui_reference()
     )
 }
@@ -401,7 +415,7 @@ pub fn described_components() -> Vec<&'static str> {
         .collect()
 }
 
-/// The catalog's components, for checking the guide stays in step with mm-ui.
+/// The catalog's components, by name.
 pub fn catalog_components() -> Vec<&'static str> {
     let mut v: Vec<&str> = BASIC_COMPONENTS.to_vec();
     v.extend_from_slice(MINDMIRROR_COMPONENTS);
@@ -446,12 +460,30 @@ mod tests {
     }
 
     #[test]
-    fn the_example_parses_and_applies() {
-        let v: Value = serde_json::from_str(UI_SHOW_EXAMPLE).unwrap();
-        let payload = parse_ui_show(&v, &Limits::V1).unwrap();
-        let mut note = NoteSurfaces::new(Limits::V1);
-        note.apply(&AgentId::new("a"), &payload).unwrap();
-        assert!(note.get("packing").is_some());
+    fn an_agent_that_reads_only_the_start_of_the_description_can_still_make_a_card() {
+        let whole: Vec<u16> = ui_show_description().encode_utf16().collect();
+        let start = String::from_utf16_lossy(&whole[..READ_FIRST]);
+        assert!(start.contains("call this and write no text around it"));
+        assert!(start.contains(UI_SHOW_SHORT_EXAMPLE));
+        let (_, names) = start.split_once("\nComponents: ").expect("the names");
+        let (names, after) = names.split_once(". ").expect("all of them, not cut off");
+        let mut names: Vec<&str> = names.split(", ").collect();
+        names.sort_unstable();
+        let mut catalog = catalog_components();
+        catalog.sort();
+        assert_eq!(names, catalog, "every component, by name");
+        assert!(after.contains("A rejected call says"), "{after}");
+    }
+
+    #[test]
+    fn the_examples_parse_and_apply() {
+        for example in [UI_SHOW_SHORT_EXAMPLE, UI_SHOW_EXAMPLE] {
+            let v: Value = serde_json::from_str(example).unwrap();
+            let payload = parse_ui_show(&v, &Limits::V1).unwrap();
+            let mut note = NoteSurfaces::new(Limits::V1);
+            note.apply(&AgentId::new("a"), &payload).unwrap();
+            assert!(note.get("packing").is_some());
+        }
     }
 
     #[test]

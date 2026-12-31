@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: mindmirror and macOS versions
-      placeholder: mindmirror 0.0.2, macOS 15.2
+      placeholder: mindmirror 0.0.3, macOS 15.2
     validations:
       required: true
   - type: input
@@ -21,6 +21,14 @@ body:
     attributes:
       label: Which agent were you using?
       placeholder: Claude Code, Codex, none
+  - type: textarea
+    id: crash
+    attributes:
+      label: Did mindmirror close by itself?
+      description: >-
+        If it did, paste the last lines of ~/Library/Logs/mindmirror/crashes.log. In Finder, choose
+        Go > Go to Folder… to open it. Each line has the time, the version and the place in the
+        code, and nothing from your notes.
   - type: textarea
     id: logs
     attributes:

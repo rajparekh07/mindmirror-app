@@ -291,6 +291,43 @@ fn a_delete_cut_short_is_finished_on_open() {
 }
 
 #[test]
+fn a_pinned_note_whose_delete_was_cut_short_comes_back_unpinned() {
+    for moved in 1..=3 {
+        let dir = TempDir::new();
+        let (mut store, id) = with_note(&dir);
+        store.set_pinned(&id, true).unwrap();
+        crash_delete(&store, &id, moved);
+        drop(store);
+
+        // As after a delete that wasn't cut short: no pin while it's in the trash, none after.
+        let mut store = Store::open(dir.path()).unwrap();
+        assert!(!store.is_pinned(&id), "after {moved} moves");
+        let t = only_trashed(&store);
+        store.restore(&t.key).unwrap();
+        assert!(!store.is_pinned(&id), "restored after {moved} moves");
+        drop(store);
+        let mut store = Store::open(dir.path()).unwrap();
+        assert!(!store.list().unwrap()[0].pinned, "opened again");
+    }
+}
+
+/// A delete whose registry save failed, and whose moves couldn't be undone either, is finished
+/// by a restore in the same run.
+#[test]
+fn a_pinned_note_put_back_from_a_half_done_delete_is_unpinned() {
+    let dir = TempDir::new();
+    let (mut store, id) = with_note(&dir);
+    store.set_pinned(&id, true).unwrap();
+    crash_delete(&store, &id, 3);
+    let t = only_trashed(&store);
+    store.restore(&t.key).unwrap();
+    assert!(!store.is_pinned(&id));
+    assert_back(&mut store, &dir, &id);
+    let store = Store::open(dir.path()).unwrap();
+    assert!(!store.is_pinned(&id), "opened again");
+}
+
+#[test]
 fn a_delete_whose_registry_save_was_lost_is_finished_on_open() {
     let dir = TempDir::new();
     let (store, id) = with_note(&dir);

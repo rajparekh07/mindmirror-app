@@ -186,6 +186,49 @@ fn always_keep_from_the_check_menu_puts_later_answers_in_the_file_unasked() {
 }
 
 #[test]
+fn an_always_kept_answer_that_ends_with_another_note_open_goes_in_its_own_file() {
+    let script = json!({"default": [
+        {"say": "Pack "}, {"wait_for_file": "go"}, {"say": "light."}
+    ]});
+    let mut w = World::new(script, json!({}));
+    w.write("Trip.md", "Trip\n\nWhat to pack?\n");
+    w.write("Other.md", "Other\n");
+    let mut app = w.start();
+    app.rt.update(|s, _| {
+        let _ = s
+            .asks
+            .rules
+            .allow_always("fake", &ask::permissions::Grant::KeepAnswers);
+    });
+    app.open("Trip");
+    app.caret_after("pack?");
+    app.ask();
+    let id = format!("answer:{}", app.newest());
+    let of = id.clone();
+    app.until("it starts", move |s| s.asks.answers[&of].body == "Pack ");
+    app.open("Other");
+    fs::write(w.path("go"), "").unwrap();
+    app.wait_done(&id);
+    app.frames();
+    app.quit();
+    assert_eq!(
+        w.read("Trip.md"),
+        "Trip\n\nWhat to pack?\nPack light.\n",
+        "never opened again, and still kept"
+    );
+    assert_eq!(w.read("Other.md"), "Other\n");
+    let mut store = mm_store::Store::open(w.notes()).unwrap();
+    let kept_in = |title: &str, store: &mut mm_store::Store| {
+        let notes = store.list().unwrap();
+        let note = notes.iter().find(|n| n.title == title).unwrap();
+        let events = store.history(&note.id).unwrap().read().unwrap().events;
+        events.iter().filter(|e| e.kind == "keep").count()
+    };
+    assert_eq!(kept_in("Trip", &mut store), 1, "its history says so");
+    assert_eq!(kept_in("Other", &mut store), 0);
+}
+
+#[test]
 fn a_crash_mid_answer_fails_calmly_and_the_next_ask_starts_the_agent_again() {
     let mut w = World::new(
         json!({"scenarios": [

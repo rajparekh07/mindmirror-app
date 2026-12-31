@@ -227,7 +227,9 @@ shot tree 1100x900 canvas-snow
 shot both 1000x980 media media-dark
 # A whole-note board, before the user adds the agent's column, and the same note back on its text.
 shot both 1200x760 board board-dark board-adding board-adding-dark board-offer board-offer-dark \
-  board-text
+  board-text board-zoomed board-zoomed-dark
+# Another whole-note view: a page laid out around a picture in the notes folder.
+shot both 1200x760 whole-note whole-note-zoomed whole-note-zoomed-dark
 # Settings (⌘,), a panel over the note: the agents and the ones to add, an agent's page in each state, the page that adds
 # a custom one, and the iCloud section in each state.
 shot both 1000x860 settings settings-dark settings-empty settings-agent settings-agent-dark \
@@ -471,7 +473,7 @@ done
 
 # A whole-note board: an agent's layout over a trip note, shown in place of the page, with the
 # Text and Board switch in the bar; the same note back on its text; a card being typed.
-for scene in board board-dark board-adding board-adding-dark; do
+for scene in board board-dark board-adding board-adding-dark board-zoomed board-zoomed-dark; do
   need "$scene" window/main/page-bar/view/show-text window/main/page-bar/view/show-board
   need_match "$scene" \
     '"path": "window/main/page-scroll/page/board/#[0-9]+/columns/col-2/cards/card-2-0"' \
@@ -484,6 +486,12 @@ for scene in board-offer board-offer-dark; do
 done
 need board-text window/main/page-scroll/page/note window/main/page-bar/view/show-board
 reject board-text window/main/page-scroll/page/board "the board still shows on the text"
+
+# A page an agent laid out in place of the text, with its picture.
+for scene in whole-note whole-note-zoomed whole-note-zoomed-dark; do
+  need_key "$scene" ui%2Fphoto-page%2Fphoto ui%2Fphoto-page%2Fwords
+  reject "$scene" window/main/page-scroll/page/note "the text still shows under $scene"
+done
 
 # Settings: the user's agents, the ones to add, and the notes folder.
 body=window/settings/settings-scroll/settings-body
