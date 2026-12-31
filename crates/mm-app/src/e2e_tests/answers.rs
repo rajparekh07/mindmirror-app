@@ -521,3 +521,32 @@ fn a_prompt_out_of_sight_stays_in_the_file_until_keep() {
         "Trip\n\nWhat to pack?\n\nFrom my phone\n"
     );
 }
+
+/// An answer to code sits on a line mindmirror adds. Quitting takes that line out again, in
+/// every note, but not an empty line that was there or one with words on it.
+#[test]
+fn quitting_leaves_no_empty_line_where_an_answer_to_code_waited() {
+    let script = json!({"default": [{"say": "It lists files."}]});
+    let mut w = World::new(script, json!({}));
+    let code = "List\n\n```\nls -la\n```\nAfter\n";
+    let spaced = "Spaced\n\n```\nls -la\n```\n\nAfter\n";
+    let typed = "Typed\n\n```\nls -la\n```\nAfter\n";
+    for (name, md) in [("List", code), ("Spaced", spaced), ("Typed", typed)] {
+        w.write(&format!("{name}.md"), md);
+    }
+    let mut app = w.start();
+    for name in ["Typed", "List", "Spaced"] {
+        app.open(name);
+        app.ask_after("ls -la");
+        if name == "Typed" {
+            app.typ("mine");
+        }
+    }
+    app.quit();
+    assert_eq!(w.read("List.md"), code);
+    assert_eq!(w.read("Spaced.md"), spaced);
+    assert_eq!(
+        w.read("Typed.md"),
+        "Typed\n\n```\nls -la\n```\nmine\nAfter\n"
+    );
+}
