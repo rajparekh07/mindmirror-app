@@ -18,7 +18,7 @@ env:
   # Full debug info made the test binaries big enough to fill the runner's disk, and the linker
   # died with a bus error (SIGBUS on its memory-mapped output). Line tables keep backtraces.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
-  RUNE_REV: a29d16a1a9afc0e76fe28f85fd63ccce846ae600
+  RUNE_REV: 60692252b953373ac66b1322550544fcb3999d4f
 
 jobs:
   linux:

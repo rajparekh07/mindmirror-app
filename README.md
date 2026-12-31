@@ -22,7 +22,7 @@ The toolchain comes from `rust-toolchain.toml` (it matches the pinned Rune revis
 CLI is installed from the same revision:
 
 ```sh
-cargo install --git https://github.com/anomalyco/rune --rev a29d16a1a9afc0e76fe28f85fd63ccce846ae600 --locked rune-cli
+cargo install --git https://github.com/anomalyco/rune --rev 60692252b953373ac66b1322550544fcb3999d4f --locked rune-cli
 ```
 
 ## Install on your Mac
@@ -169,7 +169,7 @@ agent showed. For a card it keeps only which card and which button was pressed, 
 typed into it. The agent's own answer after a press is kept as answer text, so if an agent
 repeats a typed value back, that value ends up in the history.
 
-Rune: https://github.com/anomalyco/rune, pinned to dev at `a29d16a1a9afc0e76fe28f85fd63ccce846ae600`.
+Rune: https://github.com/anomalyco/rune, pinned to dev at `60692252b953373ac66b1322550544fcb3999d4f`.
 
 ## Contributing
 
