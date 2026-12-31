@@ -55,6 +55,8 @@ pub const ITEM: &str = "mm-ask-agent";
 pub const KEYS: &str = "mod+shift+enter";
 /// The window's width.
 pub const WIDTH: f32 = 340.0;
+/// The page's scroll view, under the bar.
+const PAGE: &str = "page-scroll";
 /// The window's field, for focus.
 pub const FIELD: &str = "agent-window-field";
 
@@ -340,19 +342,38 @@ impl State {
             Some(sf) => Target::Card(sf.id.clone()),
             None => self.line_target(at),
         };
+        self.open_under_line(at, target, true, tx);
+        true
+    }
+
+    /// Opens the window just under the note's line holding byte `at`, or at the page's top when
+    /// the text isn't on the page (a board, the History view). A line scrolled out of view is
+    /// scrolled back first, when `scroll`, so what's asked about shows.
+    fn open_under_line(&self, at: usize, target: Target, scroll: bool, tx: &mut Tx) {
+        let view = std::rc::Rc::new(std::cell::Cell::new([0.0; 4]));
+        let seen = view.clone();
+        tx.read_layout(PAGE, move |_: &mut State, r, _: &mut Tx| {
+            seen.set(r.unwrap_or_default())
+        });
         tx.text_line("note", at, move |s: &mut State, line, tx: &mut Tx| {
-            if let Some(line) = line {
-                let [x, y, _, h] = line.rect;
+            let [vx, vy, vw, vh] = view.get();
+            let Some(line) = line else {
+                let x = vx + ((vw - WIDTH) / 2.0).max(0.0);
+                return s.open_agent_window_over([x, vy, 0.0, 0.0], target, tx);
+            };
+            let [x, y, _, h] = line.rect;
+            if !scroll || (y >= vy && y + h <= vy + vh) {
                 return s.open_agent_window_over([x, y, 0.0, h], target, tx);
             }
-            // The text wasn't on the page (a board, the History view): at the page's top.
-            tx.read_layout("page", move |s: &mut State, page, tx: &mut Tx| {
-                let [x, y, w, _] = page.unwrap_or([0.0; 4]);
-                let x = x + ((w - WIDTH) / 2.0).max(0.0);
-                s.open_agent_window_over([x, y.max(crate::shell::BAR_H), 0.0, 0.0], target, tx);
+            tx.read_scroll_offset(PAGE, move |s: &mut State, offset, tx: &mut Tx| {
+                if let Some(pos) = offset {
+                    let [ox, oy] = pos.offset;
+                    // A third of the way down, with room for the window under it.
+                    tx.scroll_to_instant(PAGE, ox, (oy + y - vy - vh / 3.0).max(0.0));
+                }
+                s.open_under_line(at, target, false, tx);
             });
         });
-        true
     }
 
     /// Opens the window for `target` just under the line kept in `picker_caret` (see

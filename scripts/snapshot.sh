@@ -56,7 +56,7 @@ shot() {
 # Scenes that write a notes folder write it under the system temp folder, so each render gets a
 # temp folder to itself.
 render() {
-  local kind=$1 size=$2 scene=$3 name=$4 switch=$5 file flag log
+  local kind=$1 size=$2 scene=$3 name=$4 switch=$5 file flag log status
   if [ "$kind" = png ]; then
     file="$out/$name.png" flag=--snap
   else
@@ -76,9 +76,11 @@ render() {
   # No switch: pass one that is set already, so the command line has the same shape.
   if [ "$switch" = - ]; then switch="RUNE_CPU_FIRST=$RUNE_CPU_FIRST"; fi
   rm -f "$file"
-  if ! env TMPDIR="$log.tmp" "$switch" "$bin" "$@" "$flag" "$file" 2>"$log.log" || [ ! -s "$file" ]; then
+  status=0
+  env TMPDIR="$log.tmp" "$switch" "$bin" "$@" "$flag" "$file" 2>"$log.log" || status=$?
+  if [ "$status" != 0 ] || [ ! -s "$file" ]; then
     {
-      echo "snapshot: rendering the $scene scene to $file failed:"
+      echo "snapshot: rendering the $scene scene to $file failed (exit $status, $(wc -c <"$file" || echo no) bytes):"
       cat "$log.log"
     } >"$log.failed"
   fi
@@ -185,6 +187,8 @@ shot_as both - light empty-light
 shot_as both - dark empty-dark
 # The setup guide a new install opens on, and the same on a Linux desktop.
 shot both - guide guide-dark linux linux-dark
+# Settings there: no Homebrew, and a PC's keys.
+shot both 1000x860 linux-settings-missing
 # A note in every v1 format (headings, lists, tasks, marks, code block).
 shot both 1000x980 sample sample-dark
 # The formatting toolbar over a note with a quote, underline and strikethrough: glass, and solid
@@ -306,6 +310,8 @@ done
 need_key linux /app-menu
 need_key linux-dark /app-menu
 reject_key guide /app-menu
+reject_match linux-settings-missing 'Homebrew|Terminal|⌘' \
+  "the Linux settings name something only a Mac has"
 
 for scene in sample sample-dark; do
   need "$scene" window/main/page-scroll/page/note

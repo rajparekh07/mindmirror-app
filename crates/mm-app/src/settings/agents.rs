@@ -19,6 +19,7 @@ use super::launch::{launch_agent, preset, preset_of};
 use super::wording::{one_line, shown_name};
 use crate::State;
 use crate::ask::{Grant, Seen};
+use crate::desktop;
 use crate::faces::{DEFAULT_EMOJI, EMOJI};
 use crate::logos;
 
@@ -526,12 +527,12 @@ impl State {
 /// What to do when `a`'s program isn't found, beside where mindmirror looked.
 pub fn install_hint(a: &Agent, program: &str) -> String {
     match preset_of(a) {
-        Some(p) => p.install.to_owned(),
-        None if matches!(program, "npx" | "node" | "npm") => {
+        Some(p) => desktop::words(p.install).into_owned(),
+        None if matches!(program, "npx" | "node" | "npm") => desktop::words(
             "It comes with Node.js: install that from nodejs.org or with Homebrew, then test \
-             again."
-                .into()
-        }
+             again.",
+        )
+        .into_owned(),
         None if program.contains('/') => {
             "Look for a mistake in the start command, then test again.".into()
         }

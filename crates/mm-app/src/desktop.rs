@@ -52,12 +52,28 @@ pub fn mac() -> bool {
 
 /// The Mac words that name something else on Linux.
 const PHRASES: &[(&str, &str)] = &[
+    (
+        "in your shell's PATH, Homebrew, nvm",
+        "in your shell's PATH, nvm",
+    ),
+    (
+        "on your shell's PATH and in Homebrew, nvm",
+        "on your shell's PATH and in nvm",
+    ),
+    (
+        "from nodejs.org or with Homebrew",
+        "from nodejs.org or with your package manager",
+    ),
+    (
+        "(nodejs.org or Homebrew)",
+        "(nodejs.org or your package manager)",
+    ),
     ("in Terminal", "in a terminal"),
     ("this Mac", "this computer"),
 ];
 
 /// `text` as this computer's user knows it: on Linux, ⌘ and the other Mac keys by their names on
-/// a PC keyboard, and no Mac or Terminal. Only for mindmirror's own words, never for
+/// a PC keyboard, and no Mac, Terminal or Homebrew. Only for mindmirror's own words, never for
 /// what the user or an agent wrote.
 pub fn words(text: impl Into<Cow<'static, str>>) -> Cow<'static, str> {
     let text = text.into();
