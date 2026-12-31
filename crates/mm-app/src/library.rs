@@ -663,6 +663,16 @@ impl Library {
         self.files.get(file).map(|f| f.saved.original.as_str())
     }
 
+    /// What to keep with a copy of what's typed over note `file`, so the copy can go back in it.
+    pub fn kept_of(&self, file: &FileId) -> Option<mm_store::KeptOf> {
+        self.autosave.kept_of(file)
+    }
+
+    /// Whether note `file` waits on iCloud to download it.
+    pub fn is_downloading(&self, file: &FileId) -> bool {
+        self.store.is_downloading(file)
+    }
+
     /// Whether `file` is a note of this folder, also one that couldn't be read or that iCloud
     /// hasn't downloaded yet.
     pub fn knows(&self, file: &FileId) -> bool {

@@ -511,18 +511,21 @@ pub(super) fn answer_settings(s: &mut State, id: &str, tx: &mut Tx) {
     tx.focus("settings-done", false);
 }
 
-/// Keeps every answer that ended well from an agent whose answers are always kept: the same
-/// undoable edit Keep makes, with the caret left where the user had it.
+/// Keeps every answer that ended well from an agent whose answers are always kept, in whichever
+/// note it is: the same undoable edit Keep makes, with the note's caret left where the user had it.
 pub(super) fn auto_keep(s: &mut State) -> bool {
     let ids = s.asks.take_auto_keep();
     let mut kept = false;
     for id in ids {
-        let note = s.notes.open_mut();
-        let ed = &note.editor.doc;
-        let Some(r) = ed.pills().find(|(_, p)| *p == id).map(|(r, _)| r) else {
-            // Discarded, or in a note that isn't open: nothing to keep.
+        let found = s.notes.iter_mut().find_map(|n| {
+            let r = n.editor.doc.pills().find(|(_, p)| *p == id)?.0;
+            Some((n, r))
+        });
+        let Some((note, r)) = found else {
+            // Discarded, or its note is gone: nothing to keep.
             continue;
         };
+        let ed = &note.editor.doc;
         let (anchor, focus, before) = (ed.anchor, ed.focus, ed.text.len());
         let bodies = note.ui.keep_bodies(&id);
         if !s.asks.keep_with(&id, &mut note.editor, &bodies) {
@@ -546,6 +549,11 @@ pub(super) fn auto_keep(s: &mut State) -> bool {
         let (a, f) = (moved(anchor), moved(focus));
         let len = doc.text.len();
         doc.set_selection(a.min(len), f.min(len));
+        // The open note's edits are noted every frame; another note's only here.
+        let in_note = note.id;
+        if in_note != s.notes.open_id() {
+            s.sync_note(in_note, Instant::now());
+        }
     }
     kept
 }

@@ -83,6 +83,17 @@ fn numeric(t: &Table, c: usize) -> bool {
     any
 }
 
+/// How each column lines up: as its delimiter row says, else numbers at the end.
+pub fn column_aligns(t: &Table) -> Vec<CellAlign> {
+    (0..t.columns())
+        .map(|c| match t.aligns.get(c).copied().flatten() {
+            Some(a) => a.cell_align(),
+            None if numeric(t, c) => CellAlign::End,
+            None => CellAlign::Start,
+        })
+        .collect()
+}
+
 /// Text and spans for cell Markdown `md`: bold, italic and code as the note shows them.
 fn cell_text(md: &str, look: &Look, header: bool) -> El {
     let (plain, marks) = parse_inline(md);
@@ -120,13 +131,7 @@ fn table_view<S: 'static>(
     let active = edit
         .and_then(|e| e.at)
         .filter(|c| c.table == at && access.is_some());
-    let aligns: Vec<CellAlign> = (0..cols)
-        .map(|c| match t.aligns.get(c).copied().flatten() {
-            Some(a) => a.cell_align(),
-            None if numeric(t, c) => CellAlign::End,
-            None => CellAlign::Start,
-        })
-        .collect();
+    let aligns = column_aligns(t);
     let shown = t.rows.len().min(MAX_DRAWN_ROWS);
     let weights = column_weights(
         cols,
