@@ -140,6 +140,8 @@ pub struct Actions<S> {
     pub history: fn(&mut S, &mut Tx),
     /// A click on the page's empty space, while the note's text is on the page.
     pub press_page: fn(&mut S, &mut Tx),
+    /// A drag that starts there.
+    pub drag_page: fn(&mut S, &mut rune::Drag, &mut Tx),
     /// A trackpad pinch (or Ctrl+wheel) anywhere over the page column: zoom the note.
     pub magnify: fn(&mut S, rune::MagnifyEvent, &mut Tx) -> bool,
 }
@@ -533,7 +535,11 @@ fn main<S: 'static>(
         .child(page)
         .scroll(ScrollSpec::default());
     if text_shown {
-        scroll = scroll.on_background_press(act.press_page);
+        scroll = scroll
+            .on_background_press(act.press_page)
+            .on_drag(act.drag_page)
+            // A finger that moves up or down scrolls the page.
+            .touch_drag_axis(true);
     }
     let body = match margin {
         // The margin stays put beside the page while the note scrolls.

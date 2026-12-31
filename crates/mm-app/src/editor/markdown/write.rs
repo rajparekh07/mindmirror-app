@@ -193,6 +193,9 @@ pub fn doc_to_markdown(doc: &Doc, pill: &dyn Fn(&str, &str) -> Option<String>) -
 
         let mut body = write_inline_checked(doc, content_start, le, pill);
         escape_line_start(&mut body, line_kind, task.is_some());
+        for md in tables_in(doc, ls, le) {
+            part_from_table(&mut body, md, prefix.is_empty());
+        }
 
         out.push_str(&prefix);
         out.push_str(&body);
@@ -209,6 +212,32 @@ pub fn doc_to_markdown(doc: &Doc, pill: &dyn Fn(&str, &str) -> Option<String>) -
         .filter_map(|m| m.mark.pill_id().and_then(table::markdown_of))
         .collect();
     guard_pipes(out, &protected, &tables)
+}
+
+/// The Markdown of the tables on the line from `ls` to `le`, in order.
+fn tables_in(doc: &Doc, ls: usize, le: usize) -> impl Iterator<Item = &str> {
+    doc.marks
+        .iter()
+        .filter(move |m| ls <= m.start && m.end <= le)
+        .filter_map(|m| m.mark.pill_id().and_then(table::markdown_of))
+}
+
+/// In `body`, a line where table `md` shares its place with text: an empty line after the table,
+/// so other apps don't read the text as one more row, and none before it when nothing is there
+/// (`starts`: nothing comes before `body` on its line).
+fn part_from_table(body: &mut String, md: &str, starts: bool) {
+    let Some(at) = body.find(&format!("\n{md}\n")) else {
+        return;
+    };
+    let end = at + md.len() + 2;
+    if end == body.len() {
+        body.pop();
+    } else {
+        body.insert(end, '\n');
+    }
+    if at == 0 && starts {
+        body.remove(0);
+    }
 }
 
 /// Escapes pipes in text lines that would read back as part of a table: a line that a table
