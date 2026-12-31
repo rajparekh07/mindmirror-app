@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# The jobs only read the repo; caches and artifacts don't need the token.
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Full debug info made the test binaries big enough to fill the runner's disk, and the linker
+  # died with a bus error (SIGBUS on its memory-mapped output). Line tables keep backtraces.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  RUNE_REV: 7f958c3796d4df3153b97cc767b91387a6b4d7c6
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      # The runner image ships about 30 GB of SDKs this build never uses; the link steps need the
+      # room (see CARGO_PROFILE_DEV_DEBUG above).
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/checkout@v4
+
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Install Linux runtime libraries (software Vulkan for headless renders)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon0 libwayland-client0
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Cache the rune CLI
+        id: rune-cli
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/rune
+          key: rune-cli-${{ runner.os }}-${{ env.RUNE_REV }}
+
+      - name: Install the rune CLI at the pinned revision
+        if: steps.rune-cli.outputs.cache-hit != 'true'
+        run: cargo install --git https://github.com/anomalyco/rune --rev "$RUNE_REV" --locked rune-cli
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: App icon matches the script that draws it
+        run: scripts/make-icon.py --check
+
+      - name: Build
+        run: cargo build --workspace --locked
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      # Examples (the mm-ui gallery) aren't built by the steps above. `check` keeps disk use down.
+      - name: Check examples compile
+        run: cargo check --workspace --examples --locked
+
+      - name: rune check (pins and cargo check)
+        run: rune check
+
+      - name: Headless snapshots of every scene
+        run: scripts/snapshot.sh out
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: snapshots
+          path: out/
+          if-no-files-found: ignore

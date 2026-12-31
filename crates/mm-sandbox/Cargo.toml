@@ -1,0 +1,19 @@
+[package]
+name = "mm-sandbox"
+description = "Runs the JavaScript an agent puts in a Canvas, in QuickJS with no file, network or timer access, under memory and time limits."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# QuickJS, for the scripts agents put in a Canvas. It runs them with no file, network, process
+# or timer APIs (rquickjs exposes none unless asked), under memory, stack and time limits.
+rquickjs = "0.15"
+# Requests to the helper process, and state and events, cross as JSON. Both already in the
+# workspace.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true

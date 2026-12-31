@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+version = "0.0.1"
+publish = false
+
+[workspace.dependencies]
+# Rune is pre-release: pin one revision of its dev branch. Bump all pins with `rune pins sync`.
+# Rune needs no [patch.crates-io] entries (its README, as of this revision).
+rune = { git = "https://github.com/anomalyco/rune", rev = "7f958c3796d4df3153b97cc767b91387a6b4d7c6" }
+# Rune's own crates at the same revision, for the PDF export (mm-app only): its font reader and
+# shaper, its system font lookup, and its zlib; and its text splitting, for one emoji at a time.
+rune-font = { git = "https://github.com/anomalyco/rune", rev = "7f958c3796d4df3153b97cc767b91387a6b4d7c6", default-features = false, features = ["aat"] }
+rune-text-fonts = { git = "https://github.com/anomalyco/rune", rev = "7f958c3796d4df3153b97cc767b91387a6b4d7c6", default-features = false }
+rune-unicode = { git = "https://github.com/anomalyco/rune", rev = "7f958c3796d4df3153b97cc767b91387a6b4d7c6" }
+rune-deflate = { git = "https://github.com/anomalyco/rune", rev = "7f958c3796d4df3153b97cc767b91387a6b4d7c6" }
+
+mm-acp = { path = "crates/mm-acp" }
+mm-ui = { path = "crates/mm-ui" }
+mm-store = { path = "crates/mm-store" }
+mm-mcp = { path = "crates/mm-mcp" }
+mm-settings = { path = "crates/mm-settings" }
+mm-sandbox = { path = "crates/mm-sandbox" }
+mm-icloud = { path = "crates/mm-icloud" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+# The script engine counts time against each script's budget (50 ms a call), so it's built
+# optimized even in debug builds: tests and debug runs then time scripts the way releases do.
+[profile.dev.package.rquickjs-sys]
+opt-level = 3

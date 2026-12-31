@@ -1,0 +1,15 @@
+name: Feature request
+description: Something you'd like mindmirror to do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How would you like it to work?
+      description: Leave this empty if you're not sure.

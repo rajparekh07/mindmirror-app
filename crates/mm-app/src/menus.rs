@@ -1,0 +1,87 @@
+//! The toolbar's text styles menu, and the File and View menus in the menu bar.
+
+use rune::Tx;
+
+use crate::state::{State, editor_of};
+use crate::{TOOLS, back_to_note};
+use crate::{folders, toolbar, zoom};
+
+/// Aa: the text styles menu, hanging from its button. The pick applies to the note's selection.
+pub(super) fn open_format_menu(s: &mut State, tx: &mut Tx) {
+    let mut menu = editor_of(s).format_menu();
+    // A narrow window shows Aa alone: its menu takes the capsule's other buttons.
+    if s.format_compact.get() {
+        menu = menu
+            .separator()
+            .item(with_keys(
+                rune::PopupItem::new("checklist", "Checklist"),
+                "mod+shift+l",
+            ))
+            .item(with_keys(
+                rune::PopupItem::new("table", "Table"),
+                "mod+alt+t",
+            ))
+            .item(rune::PopupItem::new("attach", "Attach File…"));
+    }
+    tx.popup_menu(
+        menu,
+        toolbar::FORMAT_KEY,
+        |s: &mut State, picked, tx| match picked {
+            Some("checklist") => (TOOLS.checklist)(s, tx),
+            Some("table") => (TOOLS.table)(s, tx),
+            Some("attach") => (TOOLS.attach)(s, tx),
+            Some(id) => {
+                editor_of(s).pick_format(id);
+                back_to_note(s, tx);
+            }
+            None => back_to_note(s, tx),
+        },
+    );
+}
+
+/// `item` showing its keys, as the editor takes them.
+fn with_keys(item: rune::PopupItem, keys: &str) -> rune::PopupItem {
+    match keys.parse::<rune::Shortcut>() {
+        Ok(k) => item.key_equivalent(k),
+        Err(_) => item,
+    }
+}
+
+/// File › New Folder (⇧⌘N), as in Notes. The key goes to the window first, as the zoom keys do.
+pub(super) fn file_menu() -> Vec<rune::MenuItem<State>> {
+    let mut item = rune::MenuItem::new("New Folder", folders::new_folder)
+        .id("new-folder")
+        .menu("File")
+        .keys_first();
+    if let Ok(shortcut) = "mod+shift+n".parse::<rune::Shortcut>() {
+        item = item.key_equivalent(shortcut);
+    }
+    vec![item]
+}
+
+/// View › Actual Size (⌘0), Zoom In (⌘+) and Zoom Out (⌘−), as in Notes. The keys go to the
+/// window first (`keys_first`), so `on_key` handles them on every platform and the menu runs
+/// them only when it's picked.
+pub(super) fn zoom_menu() -> Vec<rune::MenuItem<State>> {
+    let item = |title: &str, id: &str, keys: &str, f: fn(&mut State, &mut Tx)| {
+        let mut item = rune::MenuItem::new(title, f)
+            .id(id)
+            .menu("View")
+            .keys_first();
+        if let Ok(shortcut) = keys.parse::<rune::Shortcut>() {
+            item = item.key_equivalent(shortcut);
+        }
+        item
+    };
+    vec![
+        item("Actual Size", "zoom-actual", "mod+0", |s, _| {
+            s.zoom_command(zoom::Command::Actual)
+        }),
+        item("Zoom In", "zoom-in", "mod+plus", |s, _| {
+            s.zoom_command(zoom::Command::In)
+        }),
+        item("Zoom Out", "zoom-out", "mod+minus", |s, _| {
+            s.zoom_command(zoom::Command::Out)
+        }),
+    ]
+}

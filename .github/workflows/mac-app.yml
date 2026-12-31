@@ -1,0 +1,86 @@
+name: Mac app
+
+# Builds mindmirror.app for Apple silicon and publishes it as a download (the "mindmirror-macos-arm64"
+# artifact on the run's page). Every push to main gets one; PRs only when the packaging changes,
+# because macOS runs are slow.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "snapshots/**"
+  pull_request:
+    paths:
+      - ".github/workflows/mac-app.yml"
+      - "scripts/bundle-mac.sh"
+      - "assets/icon/**"
+  workflow_dispatch:
+
+# A newer push to the same branch replaces a build still running, so quick merges build once.
+concurrency:
+  group: mac-app-${{ github.ref }}
+  cancel-in-progress: true
+
+# The jobs only read the repo; caches and artifacts don't need the token.
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUNE_REV: 7f958c3796d4df3153b97cc767b91387a6b4d7c6
+
+jobs:
+  bundle:
+    runs-on: macos-15 # Apple silicon
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the toolchain from rust-toolchain.toml
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: mac-release
+
+      - name: Cache the rune CLI
+        id: rune-cli
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/rune
+          key: rune-cli-${{ runner.os }}-${{ runner.arch }}-${{ env.RUNE_REV }}
+
+      - name: Install the rune CLI at the pinned revision
+        if: steps.rune-cli.outputs.cache-hit != 'true'
+        run: cargo install --git https://github.com/anomalyco/rune --rev "$RUNE_REV" --locked rune-cli
+
+      - name: Build and package mindmirror.app
+        env:
+          MM_BUILD_VERSION: ${{ github.run_number }}
+        run: scripts/bundle-mac.sh dist
+
+      - name: Start the app for a few seconds (it must not crash on launch)
+        run: |
+          notes="$RUNNER_TEMP/notes"
+          mkdir -p "$notes"
+          MINDMIRROR_NOTES="$notes" dist/mindmirror.app/Contents/MacOS/mm-app &
+          pid=$!
+          sleep 10
+          if ! kill -0 "$pid" 2>/dev/null; then
+            wait "$pid" || true
+            echo "mindmirror exited within 10 seconds of starting" >&2
+            exit 1
+          fi
+          kill "$pid"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mindmirror-macos-arm64
+          path: |
+            dist/mindmirror-macos-arm64.dmg
+            dist/*.bundle.json
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0 # the .dmg is already compressed

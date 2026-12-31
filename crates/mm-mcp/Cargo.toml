@@ -1,0 +1,21 @@
+[package]
+name = "mm-mcp"
+description = "mindmirror's stdio MCP server for agents, and the local socket that carries its tool calls to the app."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Payloads are checked with the same A2UI parser the app uses.
+mm-ui.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+# Runs the Canvas example's script in a test.
+mm-sandbox.workspace = true
+
+[lints]
+workspace = true

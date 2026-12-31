@@ -1,0 +1,50 @@
+[package]
+name = "mm-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+default-run = "mm-app"
+
+[dependencies]
+# Export file names are compared as a Mac's disk compares them. Already in the workspace through mm-store.
+unicode-normalization = "0.1.26"
+rune = { workspace = true, default-features = true, features = ["jpeg-encode"] }
+# The PDF export: shaping and outlines of text the PDF's base fonts lack, the computer's fonts
+# to draw it with, and compressing the file. Rune's own crates, already built as part of rune.
+rune-font.workspace = true
+rune-text-fonts.workspace = true
+rune-deflate.workspace = true
+# Splits an agent's emoji from what was typed around it.
+rune-unicode.workspace = true
+mm-acp.workspace = true
+mm-ui.workspace = true
+mm-store.workspace = true
+mm-mcp.workspace = true
+mm-settings.workspace = true
+# Whether this Mac can keep the notes in iCloud Drive, and System Settings for signing in.
+mm-icloud.workspace = true
+# Canvas scripts run in a helper: this binary, started with mm-sandbox's flag.
+mm-sandbox.workspace = true
+# Runs mm-acp's async client on the agent thread. Already in the workspace through mm-acp.
+tokio = { version = "1", features = ["rt", "sync", "macros", "time"] }
+# Builds and reads each note's history lines, reads tool call inputs (the command a request runs),
+# the permissions file, A2UI snapshots kept in notes and the events card presses send. Already in
+# the workspace through mm-store, mm-acp, mm-ui and mm-mcp.
+serde_json = "1"
+# Reads a request's address the way a browser does (host and port), so a repeat of an allowed
+# request is matched by the site that would open, not by how the text looks.
+url = "2"
+# Notes' dates: local days for the list's groups (Today, Yesterday, ...) and the date line at the
+# top of a note, in the system's time zone. Already in the workspace through serde_with.
+jiff = "1"
+
+[dev-dependencies]
+# An in-process ACP agent for the bridge tests, as mm-acp's own tests use. Both already in the
+# workspace through mm-acp.
+agent-client-protocol = "5.9"
+tempfile = "3"
+tokio = { version = "1", features = ["rt", "sync", "macros", "time", "rt-multi-thread"] }
+
+[lints]
+workspace = true

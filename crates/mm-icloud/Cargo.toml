@@ -1,0 +1,17 @@
+[package]
+name = "mm-icloud"
+description = "mindmirror and iCloud Drive: whether this Mac can sync, where iCloud Drive keeps the notes, and the System Settings page to sign in."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Reads macOS's account list (~/Library/Preferences/MobileMeAccounts.plist), a binary plist.
+plist = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -1,0 +1,28 @@
+name: Bug
+description: Something doesn't work the way it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what you got. Screenshots help.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: mindmirror and macOS versions
+      placeholder: mindmirror 0.0.1, macOS 15.2
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Which agent were you using?
+      placeholder: Claude Code, Codex, none
+  - type: textarea
+    id: logs
+    attributes:
+      label: Anything else?
+      description: Notes and logs can hold private things, so check what you paste.

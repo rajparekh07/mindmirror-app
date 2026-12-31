@@ -1,0 +1,19 @@
+[package]
+name = "mm-fake-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "A scriptable ACP agent for mindmirror's end-to-end tests. Not shipped."
+
+[[bin]]
+name = "mm-fake-agent"
+path = "src/main.rs"
+
+[dependencies]
+# The agent speaks JSON-RPC lines (ACP to the app, MCP to mindmirror's server). Already in the
+# workspace through mm-acp, mm-store, mm-ui and mm-mcp.
+serde_json = "1"
+
+[lints]
+workspace = true
