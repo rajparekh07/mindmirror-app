@@ -10,8 +10,8 @@
 //!   follow-up ([`crate::ask::Asks::follow_up`]), and the reply streams into the same block, so
 //!   "make the bars blue" changes the card that was clicked. A line that already has an answer
 //!   counts as that answer.
-//! - Right-click on a card in the note or in the preview, or its small pencil button, opens the
-//!   window for that card ([`Target::Card`]): the agent is sent the card as it is now, and its
+//! - "Ask {agent}…" in the menu of a card in the note or in the preview ([`crate::copy_card`]),
+//!   or the card's small pencil button, opens the window for that card ([`Target::Card`]): the agent is sent the card as it is now, and its
 //!   answer changes that card where it is ([`State::ask_card`]).
 //! - Typing `@` in a note and picking an agent (Return, Tab or a click) takes the typed `@query`
 //!   out again, so the note reads as it did before the `@`, and opens the window just under the

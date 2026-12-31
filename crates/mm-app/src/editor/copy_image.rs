@@ -233,7 +233,7 @@ fn to_png(bytes: &[u8]) -> Option<ClipboardImage> {
 
 /// `rgba` as an sRGB PNG, made fast rather than small: Rune's own encoder takes several seconds
 /// for a phone's photo, and this about half of one, for a file about as big.
-pub(super) fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
+pub fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     let pixels = rgba.as_chunks::<4>().0;
     let opaque = pixels.iter().all(|p| p[3] == 255);
     let depth = if opaque { 3 } else { 4 };

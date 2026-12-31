@@ -57,6 +57,7 @@ mod asking;
 mod board;
 mod card_preview;
 mod commands;
+mod copy_card;
 mod dates;
 mod duplicate;
 mod editor;

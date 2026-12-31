@@ -14,8 +14,8 @@ use crate::shell::Chrome;
 use crate::state::{Disk, State, asks_of, editor_of, ui_of};
 use crate::{ACTIONS, FIND_ACTS, HISTORY_ACTS, TOOLS};
 use crate::{
-    agent_ui, agent_window, ask, board, card_preview, commands, editor, find, folders, guide,
-    history, logos, mention, settings, share, shell, toolbar, trash_view, updates,
+    agent_ui, agent_window, ask, board, card_preview, commands, copy_card, editor, find, folders,
+    guide, history, logos, mention, settings, share, shell, toolbar, trash_view, updates,
 };
 
 /// Page width and side padding, as `view` lays the page out.
@@ -233,15 +233,15 @@ fn kept_view(look: &Look, at: usize) -> El {
         ))
 }
 
-/// A card in the note's text: right-click on it, or the pencil in the page's side margin (faint
-/// until the pointer is over the card), asks an agent to change it.
+/// A card in the note's text: the pencil in the page's side margin (faint until the pointer is
+/// over the card) asks an agent to change it, and right-click has that and Copy Image.
 fn kept_card(card: El, surface: &str, look: &Look) -> El {
-    let id = surface.to_owned();
+    let (id, dark) = (surface.to_owned(), look.dark);
     col()
         .w_full()
         .hover_group()
         .on_secondary_press(move |s: &mut State, at, tx: &mut Tx| {
-            agent_window::card_menu(s, &id, at, tx)
+            copy_card::menu(s, &id, dark, at, tx)
         })
         .child(card)
         .child(
@@ -260,15 +260,15 @@ fn kept_card(card: El, surface: &str, look: &Look) -> El {
         )
 }
 
-/// A card in the margin, on the agent's faint tint so it reads as the agent's. Right-click on
-/// it, or its pencil, asks an agent to change it.
+/// A card in the margin, on the agent's faint tint so it reads as the agent's. Its pencil asks
+/// an agent to change it, and right-click has that and Copy Image.
 pub(super) fn margin_card(card: El, surface: &str, look: &Look) -> El {
     let tint = block::accent(look.dark);
-    let id = surface.to_owned();
+    let (id, dark) = (surface.to_owned(), look.dark);
     col()
         .hover_group()
         .on_secondary_press(move |s: &mut State, at, tx: &mut Tx| {
-            agent_window::card_menu(s, &id, at, tx)
+            copy_card::menu(s, &id, dark, at, tx)
         })
         .w_full()
         .padding(12.0)
