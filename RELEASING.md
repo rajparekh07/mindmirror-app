@@ -15,6 +15,10 @@ profile in your keychain (`xcrun notarytool store-credentials`).
    APPLE_SIGN_IDENTITY="Developer ID Application: …" NOTARY_PROFILE=… scripts/release-mac.sh
    ```
 
+   The script sets the build number by itself: 200 plus the number of commits, which is always higher
+   than the builds so far (0.0.2 is 153). Use a full clone. A shallow one has too few commits, and a
+   build number must never go down.
+
 4. Open `dist/mindmirror.dmg`, copy mindmirror to Applications and try it: write a note, ask an
    agent, open mindmirror › Licences, quit and open it again.
 5. Make a draft release with the tag `mindmirror-<version>` on that commit. Attach both files from
