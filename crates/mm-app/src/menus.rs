@@ -4,7 +4,7 @@ use rune::{PopupEntry, PopupItem, PopupMenu, Tx};
 
 use crate::state::{State, editor_of};
 use crate::{TOOLS, back_to_note};
-use crate::{agent_window, folders, toolbar, zoom};
+use crate::{agent_window, desktop, folders, toolbar, zoom};
 
 /// Aa: the text styles menu, hanging from its button. The pick applies to the note's selection.
 pub(super) fn open_format_menu(s: &mut State, tx: &mut Tx) {
@@ -19,7 +19,7 @@ pub(super) fn open_format_menu(s: &mut State, tx: &mut Tx) {
             ))
             .item(with_keys(
                 rune::PopupItem::new("table", "Table"),
-                "mod+alt+t",
+                desktop::table_keys(),
             ))
             .item(rune::PopupItem::new("attach", "Attach File…"));
     }

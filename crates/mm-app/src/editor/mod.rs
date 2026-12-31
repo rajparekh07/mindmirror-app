@@ -17,9 +17,9 @@
 //! - Markdown as you type, at the start of a line: `# ` `## ` `### ` headings, `- ` `* ` bullets,
 //!   `1. ` numbered, `[] ` or `[ ] ` a task, ```` ``` ```` then Return a code block. ⌘Z after the
 //!   change brings back what you typed.
-//! - Tables (see [`table`]): ⌥⌘T makes one, as in Notes, and so does Return after a typed
-//!   header row and its `|---|---|` line. In a cell, Tab and ⇧Tab move along, Return adds a row,
-//!   ↑ and ↓ move between rows, and Escape goes back to the text.
+//! - Tables (see [`table`]): ⌥⌘T makes one, as in Notes (Ctrl+Shift+D on Linux), and so does
+//!   Return after a typed header row and its `|---|---|` line. In a cell, Tab and ⇧Tab move along,
+//!   Return adds a row, ↑ and ↓ move between rows, and Escape goes back to the text.
 //! - Apple Notes' keys: ⇧⌘T title, ⇧⌘H heading, ⇧⌘J subheading, ⇧⌘B body, ⇧⌘M code block,
 //!   ⇧⌘L checklist, ⇧⌘U check or uncheck, ⇧⌘7 bullets, ⇧⌘9 numbers, ⌘' block quote, ⌘U
 //!   underline (Rune's own), ⇧⌘X strikethrough, ⌘E inline code.
@@ -382,6 +382,9 @@ impl Editor {
             return false;
         }
         let m = ev.mods;
+        if crate::desktop::is_table_key(ev) {
+            return self.insert_table();
+        }
         match &ev.key {
             Key::Command(c) if m.shift && !m.alt => {
                 let block = match c.to_ascii_lowercase() {
@@ -418,9 +421,6 @@ impl Editor {
             Key::Command('\'') if !m.shift && !m.alt => {
                 self.toggle_block(Block::Quote);
                 true
-            }
-            Key::Command(c) if m.alt && !m.shift && matches!(c, 't' | 'T' | '†') => {
-                self.insert_table()
             }
             Key::Command('e') if !m.shift && !m.alt => {
                 self.doc.toggle_mark(Mark::Code);

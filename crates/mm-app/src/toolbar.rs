@@ -52,7 +52,7 @@ pub struct Tools<S> {
     pub format: fn(&mut S, &mut Tx),
     /// Checklist (⇧⌘L).
     pub checklist: fn(&mut S, &mut Tx),
-    /// Insert a table (⌥⌘T).
+    /// Insert a table ([`crate::desktop::table_keys`]).
     pub table: fn(&mut S, &mut Tx),
     /// Attach a file or an image, from a file dialog.
     pub attach: fn(&mut S, &mut Tx),
@@ -236,7 +236,7 @@ pub fn format_capsule<S: 'static>(c: &Chrome, g: &Glass, t: &Tools<S>, compact: 
             g,
             "format-table",
             "Table",
-            Some("⌥⌘T"),
+            Some(crate::desktop::table_tip()),
             glyph(&TABLE_ICON),
             t.table,
         ),

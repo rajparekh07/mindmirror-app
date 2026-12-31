@@ -59,7 +59,7 @@ fn keys_and_places_have_their_linux_names() {
         ("⌘Return", "Ctrl+Enter"),
         ("Settings (⌘,)", "Settings (Ctrl+,)"),
         ("⇧⌘L", "Ctrl+Shift+L"),
-        ("⌥⌘T", "Ctrl+Alt+T"),
+        ("⇧⌘D", "Ctrl+Shift+D"),
         // `keys::on_key` takes Ctrl+Alt+S for it off a Mac.
         ("⌃⌘S", "Ctrl+Alt+S"),
         ("press ⌘⌫ or ⌘Z.", "press Ctrl+Backspace or Ctrl+Z."),
@@ -73,6 +73,32 @@ fn keys_and_places_have_their_linux_names() {
     ] {
         assert_eq!(words(mac), here);
     }
+}
+
+/// Ctrl+Alt+T opens a terminal on many Linux desktops, so a table has a key of its own there.
+#[test]
+fn a_table_has_another_key_than_the_terminals() {
+    let press = |c: char, alt: bool| {
+        let mut ed = crate::editor::Editor::from_markdown("Shopping");
+        ed.doc.focused = true;
+        let ev = KeyEvent {
+            key: Key::Command(c),
+            mods: Mods {
+                cmd: true,
+                ctrl: !mac(),
+                alt,
+                shift: !alt,
+                ..Mods::default()
+            },
+        };
+        ed.key(&ev);
+        ed.tables().len()
+    };
+    assert_eq!((press('t', true), press('d', false)), (1, 0), "on a Mac");
+    show_linux();
+    assert_eq!((press('t', true), press('d', false)), (0, 1), "on Linux");
+    assert_eq!(words(table_tip()), "Ctrl+Shift+D");
+    assert!(table_keys().parse::<rune::Shortcut>().is_ok());
 }
 
 /// The guide, its prompt, every ready-made agent's advice and the window name nothing that a
