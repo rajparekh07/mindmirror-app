@@ -228,6 +228,11 @@ impl Default for State {
 impl State {
     /// The window's first state: notes come from the notes folder on the first frame.
     pub(super) fn on_disk() -> State {
+        // First, so a panic while the rest starts is logged too. A headless render writes nothing
+        // to the home folder.
+        if !rune::is_headless() {
+            crate::panic_log::install();
+        }
         let named = std::env::var_os(NOTES_ENV)
             .filter(|v| !v.is_empty())
             .map(PathBuf::from);
