@@ -266,6 +266,59 @@ fn text_from_an_input_method_under_a_table_is_a_paragraph_of_its_own() {
     assert_eq!(md.trim_end(), "| a | b |\n|---|---|\n\n旅行代");
 }
 
+/// The first letter and the empty line it brings are one step, so no undo leaves only the lines.
+#[test]
+fn undo_after_typing_beside_a_table_takes_the_empty_lines_too() {
+    const TABLE: &str = "| a | b |\n|---|---|";
+    let end = TABLE_MARK.len();
+    for (md, at) in [
+        (TABLE.to_owned(), end),
+        (TABLE.to_owned(), 0),
+        (format!("{TABLE}\n\n"), end + 1),
+    ] {
+        let mut rt = rt(&md);
+        rt.state.ed.doc.set_caret(at);
+        rt.state.ed.doc.focused = true;
+        settle(&mut rt);
+        let before = rt.state.ed.doc.text.clone();
+        typ(&mut rt, "x");
+        let after = rt.state.ed.doc.text.clone();
+        rt.state.ed.doc.undo();
+        settle(&mut rt);
+        assert_eq!(rt.state.ed.doc.text, before, "{md:?} at {at}");
+        rt.state.ed.doc.redo();
+        settle(&mut rt);
+        assert_eq!(rt.state.ed.doc.text, after, "{md:?} at {at}");
+    }
+}
+
+#[test]
+fn redo_brings_back_every_word_from_an_input_method_under_a_table() {
+    let mut rt = rt("| a | b |\n|---|---|\n\n");
+    rt.state.ed.doc.set_caret(TABLE_MARK.len() + 1);
+    rt.state.ed.doc.focused = true;
+    settle(&mut rt);
+    let before = rt.state.ed.doc.text.clone();
+    for word in ["旅行", "の", "費用"] {
+        rt.ime(rune::Ime::Commit(word.into()));
+        settle(&mut rt);
+        rt.state.ed.doc.break_history_group();
+    }
+    let all = rt.state.ed.doc.text.clone();
+    assert!(all.ends_with("\n\n旅行の費用"), "{all:?}");
+    let steps = rt.state.ed.doc.history_len().0;
+    for _ in 0..steps {
+        rt.state.ed.doc.undo();
+        settle(&mut rt);
+    }
+    assert_eq!(rt.state.ed.doc.text, before);
+    for _ in 0..steps {
+        rt.state.ed.doc.redo();
+        settle(&mut rt);
+    }
+    assert_eq!(rt.state.ed.doc.text, all);
+}
+
 /// Text can still get on a table's line, by Backspace under it say: it's written apart too.
 #[test]
 fn text_on_a_tables_line_is_written_with_an_empty_line_between() {
