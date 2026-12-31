@@ -22,6 +22,9 @@
 //! - Picking a slash command that needs words opens the window to ask for them
 //!   ([`crate::commands`]): Send runs the command with what's typed. A request typed here that
 //!   starts with a command's name (`/shorten`) runs that command.
+//! - ⇧⌘Return, or Edit › Ask Agent…, opens it from anywhere in the app for the caret's line, just
+//!   under it ([`State::toggle_agent_window`]), or for the board while that's what shows. Pressed
+//!   again, it closes it.
 //! - Return sends, Esc or a click outside closes. Empty text sends nothing.
 //! - Under the text box, a small line names the agent's model, effort and access; each opens its
 //!   own choices (see [`crate::agent_picker::window_row`]).
@@ -46,6 +49,9 @@ use crate::notes::NoteId;
 
 /// The menu item that opens the window.
 pub const ITEM: &str = "mm-ask-agent";
+/// The key that opens the window, as Rune writes it: ⇧⌘Return (Ctrl+Shift+Enter off macOS), next
+/// to ⌘Return, which asks without it.
+pub const KEYS: &str = "mod+shift+enter";
 /// The window's width.
 pub const WIDTH: f32 = 340.0;
 /// The window's field, for focus.
@@ -108,7 +114,7 @@ pub struct AgentWindow {
 pub fn with_item(menu: PopupMenu, agent: &str, commands: PopupMenu) -> PopupMenu {
     let title = format!("Ask {agent}…");
     let mut out = PopupMenu::new()
-        .item(PopupItem::new(ITEM, title))
+        .item(crate::menus::with_keys(PopupItem::new(ITEM, title), KEYS))
         .submenu("Commands", commands);
     if !menu.entries().is_empty() {
         out = out.separator();
@@ -310,6 +316,12 @@ impl State {
         self.agent_text.focused = true;
         self.notes.open_mut().editor.doc.focused = false;
         self.picker = crate::mention::Picker::default();
+        // The agent starts while the user types, so Send doesn't wait for it.
+        if !matches!(target, Target::Answer(_))
+            && let Some(agent) = crate::agent_picker::window_agent_id(self, &target)
+        {
+            self.asks.warm_named(&agent);
+        }
         self.agent_window = Some(AgentWindow {
             at: (line[0], line[1]),
             line_h: line[3].max(0.0),
@@ -318,6 +330,44 @@ impl State {
             command: None,
         });
         tx.focus(FIELD, false);
+    }
+
+    /// ⇧⌘Return: opens the window for the caret's line, or closes the one that's open. From the
+    /// History view or Recently Deleted it goes back to the note first. Settings and the window
+    /// for a command of the user's own keep what's being typed in them: nothing opens over those.
+    /// True when it did either.
+    pub(crate) fn toggle_agent_window(&mut self, tx: &mut Tx) -> bool {
+        if self.agent_window.is_some() {
+            self.close_agent_window(tx);
+            return true;
+        }
+        if self.prefs.open || self.custom.is_some() {
+            return false;
+        }
+        if self.history_view.is_some() {
+            self.toggle_history();
+        }
+        self.trash.shown = false;
+        let open = self.notes.open();
+        let at = open.editor.doc.focus;
+        // A board in place of the text has no line to ask from: the board is what's asked about.
+        let target = match crate::board::showing(&open.ui) {
+            Some(sf) => Target::Card(sf.id.clone()),
+            None => self.line_target(at),
+        };
+        tx.text_line("note", at, move |s: &mut State, line, tx: &mut Tx| {
+            if let Some(line) = line {
+                let [x, y, _, h] = line.rect;
+                return s.open_agent_window_over([x, y, 0.0, h], target, tx);
+            }
+            // The text wasn't on the page (a board, the History view): at the page's top.
+            tx.read_layout("page", move |s: &mut State, page, tx: &mut Tx| {
+                let [x, y, w, _] = page.unwrap_or([0.0; 4]);
+                let x = x + ((w - WIDTH) / 2.0).max(0.0);
+                s.open_agent_window_over([x, y.max(crate::shell::BAR_H), 0.0, 0.0], target, tx);
+            });
+        });
+        true
     }
 
     /// Opens the window for `target` just under the line kept in `picker_caret` (see
@@ -437,7 +487,9 @@ pub fn view(s: &State, look: &Look, system: System) -> Option<El> {
         .gap(8.0)
         .radius(RADIUS);
     panel = surface(panel, look, system)
-        .modal_tx(true, |s: &mut State, tx: &mut Tx| s.close_agent_window(tx));
+        .modal_tx(true, |s: &mut State, tx: &mut Tx| s.close_agent_window(tx))
+        // The page behind a modal hears no keys.
+        .on_key_preview(crate::keys::agent_window_key);
 
     let Some(name) = agent else {
         panel = panel.child(
