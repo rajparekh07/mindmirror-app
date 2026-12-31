@@ -18,12 +18,15 @@
 //!   picking an agent with @ opens under the caret, and the one a command opens
 //!   (`agent-window*`).
 //! - [`settings`]: the settings page (`settings*`).
-//! - [`board`]: a note an agent turned into a board (`board*`).
+//! - [`updates`]: the line about a newer version (`update*`) and Settings' Updates section
+//!   (`settings-updates*`).
+//! - [`board`]: a note an agent turned into a board (`board*`), or laid out as a page
+//!   (`whole-note*`).
 //! - [`media`]: a note with images and attachments (`media*`).
 //!
 //! Recently Deleted's scenes (`deleted`, `trash*`) are built by [`crate::trash_view`].
 //!
-//! Every scene but the folders, media and trash ones keeps its notes in memory and never touches
+//! Every scene but the folders, media, whole-note and trash ones keeps its notes in memory and never touches
 //! the notes folder; those write a notes folder of their own under the system temp folder. No
 //! scene runs an agent: the ask scenes feed the answer in as the agent would, and the card scenes
 //! add an agent's cards the same way.
@@ -41,6 +44,7 @@ pub(crate) mod media;
 mod mentions;
 mod notes;
 mod settings;
+mod updates;
 
 #[cfg(test)]
 pub(crate) use cards::snowed;
@@ -244,6 +248,12 @@ pub(crate) const ALL: &[Scene] = &[
     ("board-text", |s| board::boarded(s, false, false, true)),
     ("board-adding", |s| board::adding(s, false)),
     ("board-adding-dark", |s| board::adding(s, true)),
+    ("board-zoomed", |s| board::zoomed(s, false)),
+    ("board-zoomed-dark", |s| board::zoomed(s, true)),
+    // Another whole-note view: a page an agent laid out around a picture in the notes folder.
+    ("whole-note", |s| board::photos(s, false, 1.0)),
+    ("whole-note-zoomed", |s| board::photos(s, false, 1.5)),
+    ("whole-note-zoomed-dark", |s| board::photos(s, true, 1.5)),
     ("media", |s| {
         s.dark = Some(false);
         media::load(s);
@@ -301,6 +311,15 @@ pub(crate) const ALL: &[Scene] = &[
     ("settings-icloud-signed-out", |s| {
         settings::icloud(s, false, settings::Icloud::SignedOut)
     }),
+    ("settings-updates", |s| light(s, updates::in_settings)),
+    ("settings-updates-dark", |s| dark(s, updates::in_settings)),
+    // A newer version of the app: under the notes list, and under the page while that's hidden.
+    ("update", |s| light(s, updates::found)),
+    ("update-dark", |s| dark(s, updates::found)),
+    ("update-hidden", |s| light(s, updates::found_hidden)),
+    ("update-hidden-dark", |s| dark(s, updates::found_hidden)),
+    ("update-getting", |s| light(s, updates::getting)),
+    ("update-waiting", |s| light(s, updates::waiting)),
     ("agent-window", |s| {
         agent_window::agent_window(s, false, false)
     }),

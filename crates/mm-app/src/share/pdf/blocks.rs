@@ -2,8 +2,10 @@
 //! fences, tables, rules and images on a line of their own. Fences and tables are read as the
 //! editor reads them.
 
+use mm_ui::CellAlign;
+
 use crate::editor::markdown::Fence;
-use crate::editor::{media, table};
+use crate::editor::{media, table, table_view};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Block {
@@ -14,8 +16,8 @@ pub(super) enum Block {
     Task(usize, bool, String),
     Quote(String),
     Code(Vec<String>),
-    /// The header, then the rows; each cell is inline Markdown.
-    Table(Vec<Vec<String>>),
+    /// How each column lines up; and the header, then the rows, each cell inline Markdown.
+    Table(Vec<CellAlign>, Vec<Vec<String>>),
     /// A line that is only an image: its label and link target.
     Image(String, String),
     Rule,
@@ -42,9 +44,11 @@ pub(super) fn blocks(md: &str) -> Vec<Block> {
             && let Some(t) = table::parse(&lines[i..i + n].join("\n"))
         {
             let cols = t.columns();
+            let aligns = table_view::column_aligns(&t);
             let rows = std::iter::once(t.header).chain(t.rows);
             // Cells past the header's count aren't shown, as in the editor.
             out.push(Block::Table(
+                aligns,
                 rows.map(|mut r| {
                     r.truncate(cols);
                     r

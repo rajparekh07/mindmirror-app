@@ -72,6 +72,7 @@ couldn't be written, one JSON file each, until they're saved into the notes fold
 | `agents[].offered` | The models and efforts the agent offered the last time it opened a session, so the settings page can list them before it runs again. mindmirror writes it; editing it changes nothing the agent does. |
 | `commands[].name` | One of your own slash commands: what follows the `/`. Lower-case letters of any alphabet, digits, `-` and `_`, at most 24. |
 | `commands[].prompt` | What the agent is sent. `{input}` stands for the words typed after the command, else for the line, the selection or the note it runs on. |
+| `look_for_updates` | `false`: mindmirror doesn't look for a newer version by itself. Left out: it does, when it opens and once a day. |
 
 `commands` is written by `/custom` in a note. mindmirror refuses a new command with a built-in
 one's name; one already here (made before mindmirror had a built-in of that name, or written by

@@ -16,7 +16,7 @@ mm-sandbox.workspace = true
 # Without default features: mm-ui needs the core controls only, not studio widgets or syntax.
 # extra-widgets brings RangeSlider (and other kit inputs) for the component kit; shell-layout
 # brings SplitPane for Resizable.
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "a29d16a1a9afc0e76fe28f85fd63ccce846ae600", default-features = false, features = ["chart", "extra-widgets", "shell-layout"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f", default-features = false, features = ["chart", "extra-widgets", "shell-layout"] }
 regex-lite = "0.1"
 serde_json = "1"
 unicode-ident = "1"

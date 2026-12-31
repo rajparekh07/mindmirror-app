@@ -26,6 +26,8 @@ mm-mcp.workspace = true
 mm-settings.workspace = true
 # Whether this Mac can keep the notes in iCloud Drive, and System Settings for signing in.
 mm-icloud.workspace = true
+# Newer versions of the app: looking for one, checking it, and putting it in this one's place.
+mm-update.workspace = true
 # Canvas scripts run in a helper: this binary, started with mm-sandbox's flag.
 mm-sandbox.workspace = true
 # Runs mm-acp's async client on the agent thread. Already in the workspace through mm-acp.
@@ -46,7 +48,13 @@ jiff = "1"
 # workspace through mm-acp.
 agent-client-protocol = "5.9"
 tempfile = "3"
+# A pretend Mac and a pretend release, to update from.
+mm-update = { workspace = true, features = ["testing"] }
 tokio = { version = "1", features = ["rt", "sync", "macros", "time", "rt-multi-thread"] }
+
+[features]
+# For trying an update on a Mac before it's published (see RELEASING.md). Never in a release.
+try-updates = ["mm-update/try-updates"]
 
 [lints]
 workspace = true

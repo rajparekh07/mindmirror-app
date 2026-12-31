@@ -17,7 +17,7 @@ use crate::board::{BoardEdit, BoardView, CardAt, MAX_CARDS, MAX_COLUMNS, ViewCar
 
 /// The board's element key.
 pub const BOARD_KEY: &str = "board";
-/// Width of one column.
+/// Width of one column at actual size. It grows with the text, so a line holds as many words.
 const COLUMN_W: f32 = 248.0;
 
 const TITLE: TextStyle = TextStyle::new(13.0, 650.0).lh(18.0);
@@ -107,12 +107,15 @@ pub fn board<S: 'static>(
                 .items_center()
                 .child(
                     text(format!("{who} arranged this note as a board."))
-                        .font(SMALL)
-                        .color(c.secondary),
+                        .font(look.font(SMALL))
+                        .color(c.secondary)
+                        .wrap()
+                        .shrink(),
                 )
                 .child(quiet_button(
                     "undo-arrange",
                     "Undo",
+                    look,
                     &c,
                     move |st: &mut S| lens(st).board_edit(&s, BoardEdit::UndoArrange),
                 )),
@@ -138,7 +141,7 @@ pub fn board<S: 'static>(
                         },
                         view.suggested_columns.join(", ")
                     ))
-                    .font(SMALL)
+                    .font(look.font(SMALL))
                     .color(c.secondary)
                     .wrap()
                     .shrink(),
@@ -150,6 +153,7 @@ pub fn board<S: 'static>(
                     } else {
                         "Add them"
                     },
+                    look,
                     &c,
                     move |st: &mut S| lens(st).board_edit(&s, BoardEdit::UseLayout),
                 )),
@@ -159,8 +163,9 @@ pub fn board<S: 'static>(
         out = out.child(
             text("This note has no headings yet. Add a column to start the board.")
                 .key("empty")
-                .font(SMALL)
+                .font(look.font(SMALL))
                 .color(c.secondary)
+                .wrap()
                 .px(24.0),
         );
     }
@@ -194,14 +199,14 @@ fn draw_column<S: 'static>(
             .child(
                 text("Not in a column")
                     .key("name")
-                    .font(TITLE)
+                    .font(look.font(TITLE))
                     .color(c.secondary)
                     .wrap()
                     .shrink(),
             )
             .child(
                 text(column.cards.len().to_string())
-                    .font(SMALL)
+                    .font(look.font(SMALL))
                     .color(c.secondary),
             )
     } else {
@@ -219,7 +224,7 @@ fn draw_column<S: 'static>(
                     .label(format!("{}, rename", column.title))
                     .focusable(true)
                     .press_on_return()
-                    .font(TITLE)
+                    .font(look.font(TITLE))
                     .color(c.text)
                     .wrap()
                     .shrink()
@@ -229,7 +234,7 @@ fn draw_column<S: 'static>(
             )
             .child(
                 text(column.cards.len().to_string())
-                    .font(SMALL)
+                    .font(look.font(SMALL))
                     .color(c.secondary),
             )
     };
@@ -273,13 +278,13 @@ fn draw_column<S: 'static>(
                 .border(1.0, c.border.alpha(0.8))
                 .child(
                     text(text_s.clone())
-                        .font(CARD)
+                        .font(look.font(CARD))
                         .color(c.secondary)
                         .wrap()
                         .shrink()
                         .grow(1.0),
                 )
-                .child(quiet_button("add", "Add", c, move |st: &mut S| {
+                .child(quiet_button("add", "Add", look, c, move |st: &mut S| {
                     lens(st).board_edit(
                         &s,
                         BoardEdit::Add {
@@ -297,7 +302,7 @@ fn draw_column<S: 'static>(
         input(edit, "New card", sid, look, lens)
     } else {
         let title = column.title.clone();
-        quiet_button("add", "+ New card", c, move |st: &mut S| {
+        quiet_button("add", "+ New card", look, c, move |st: &mut S| {
             start_typing(lens(st), BoardSpot::NewCard(i, title.clone()), "")
         })
     };
@@ -309,7 +314,7 @@ fn draw_column<S: 'static>(
         .key(board_column_key(i))
         .role("group")
         .label(column.title.clone())
-        .w(COLUMN_W)
+        .w(COLUMN_W * look.zoom)
         .padding(10.0)
         .gap(10.0)
         .radius(12.0)
@@ -376,10 +381,10 @@ fn draw_card<S: 'static>(
             .role("checkbox")
             .label(if done { "Done" } else { "Not done" })
             .checked(done)
-            .w(18.0)
-            .h(18.0)
-            .mt(1.0)
-            .radius(9.0)
+            .w(18.0 * look.zoom)
+            .h(18.0 * look.zoom)
+            .mt(look.zoom)
+            .radius(9.0 * look.zoom)
             .items_center()
             .justify_center()
             .on_press(move |st: &mut S, _: &mut Tx| {
@@ -388,7 +393,7 @@ fn draw_card<S: 'static>(
         tick = if done {
             tick.fill(c.accent).child(
                 text("\u{2713}")
-                    .font(TextStyle::new(11.0, 700.0).lh(12.0))
+                    .font(look.font(TextStyle::new(11.0, 700.0).lh(12.0)))
                     .color(look.kit.c.text_contrast),
             )
         } else {
@@ -403,7 +408,7 @@ fn draw_card<S: 'static>(
     };
     let mut words = col().grow(1.0).min_w(0.0).gap(2.0).child(
         text(shown.clone())
-            .font(CARD)
+            .font(look.font(CARD))
             .color(if card.done == Some(true) {
                 c.secondary
             } else {
@@ -419,7 +424,7 @@ fn draw_card<S: 'static>(
             } else {
                 format!("{} more lines", card.more)
             })
-            .font(SMALL)
+            .font(look.font(SMALL))
             .color(c.secondary),
         );
     }
@@ -556,13 +561,13 @@ fn new_column<S: 'static>(
 ) -> El {
     let inner = match &ui.board.editing {
         Some((BoardSpot::NewColumn, edit)) => input(edit, "Column name", sid, look, lens),
-        _ => quiet_button("add", "+ New column", c, move |st: &mut S| {
+        _ => quiet_button("add", "+ New column", look, c, move |st: &mut S| {
             start_typing(lens(st), BoardSpot::NewColumn, "")
         }),
     };
     col()
         .key("new-column")
-        .w(COLUMN_W)
+        .w(COLUMN_W * look.zoom)
         .padding(10.0)
         .child(inner)
 }
@@ -575,6 +580,7 @@ fn indicator(c: &Colors) -> El {
 fn quiet_button<S: 'static>(
     key: &str,
     label: &str,
+    look: &Look,
     c: &Colors,
     f: impl Fn(&mut S) + 'static,
 ) -> El {
@@ -587,7 +593,11 @@ fn quiet_button<S: 'static>(
         .px(8.0)
         .py(5.0)
         .radius(7.0)
-        .child(text(label.to_owned()).font(SMALL).color(c.secondary))
+        .child(
+            text(label.to_owned())
+                .font(look.font(SMALL))
+                .color(c.secondary),
+        )
         .on_press(move |st: &mut S, _: &mut Tx| f(st))
 }
 

@@ -36,6 +36,11 @@ impl Copies {
         self.wake = Some(wake);
     }
 
+    /// Whether any copy is under way.
+    pub fn under_way(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     /// Whether a copy of `source` is under way.
     pub fn copying(&self, source: NoteId) -> bool {
         self.pending.iter().any(|p| p.source == source)

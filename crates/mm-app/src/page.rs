@@ -1,13 +1,13 @@
 //! Drawing the window: the open note's page with its answers and cards, and the whole view
 //! around it.
 
-use rune::{Cx, El, Span, TextStyle, Tx, col, el, row, text};
+use rune::{Cx, El, FieldMenuContext, PopupMenu, Span, TextStyle, Tx, col, el, row, text};
 
 use crate::ask::block;
 use crate::asking::{answer_settings, keep_answer};
-use crate::editor::{BODY, Look, markdown};
+use crate::editor::{BODY, Look, copy_image, markdown};
 use crate::faces::Face;
-use crate::keys::{ask_keys, history_keys};
+use crate::keys::{agent_window_key, ask_keys, history_keys};
 use crate::mention_app::{note_caret_drawn, pick_mention, picker_rows};
 use crate::saving::{attachments_of, note_dir};
 use crate::shell::Chrome;
@@ -15,7 +15,7 @@ use crate::state::{Disk, State, asks_of, editor_of, ui_of};
 use crate::{ACTIONS, FIND_ACTS, HISTORY_ACTS, TOOLS};
 use crate::{
     agent_ui, agent_window, ask, board, card_preview, commands, editor, find, folders, guide,
-    history, logos, mention, settings, share, shell, toolbar, trash_view,
+    history, logos, mention, settings, share, shell, toolbar, trash_view, updates,
 };
 
 /// Page width and side padding, as `view` lays the page out.
@@ -120,8 +120,7 @@ pub(super) fn note(s: &State, look: &Look, text_w: f32) -> (El, Vec<El>) {
                 chips.pill_style(id, secondary)
             }
         })
-        // The text's own menu, with "Ask {agent}…" first: it opens the agent window.
-        .field_menu(agent_window::note_menu, agent_window::pick_note_menu);
+        .field_menu(note_menu, pick_note_menu);
     if s.find.open {
         let found = s.find.found(&ed.doc);
         let current = s.find.current_of(&found);
@@ -200,6 +199,24 @@ pub(super) fn note(s: &State, look: &Look, text_w: f32) -> (El, Vec<El>) {
     }
     (field, margin)
 }
+
+/// The text's own menu, with "Ask {agent}…" first (it opens the agent window) and, on a picture,
+/// Copy Image.
+fn note_menu(s: &mut State, ctx: &FieldMenuContext, mut menu: PopupMenu) -> PopupMenu {
+    if let Some(id) = s.attachments.menu_picture.take() {
+        let a = attachments_of(s);
+        a.ed.select_picture(&id, ctx.hit_offset());
+        menu = copy_image::with_item(menu, a.files.folder().as_deref(), &id);
+    }
+    agent_window::note_menu(s, ctx, menu)
+}
+
+fn pick_note_menu(s: &mut State, id: &str, ctx: &FieldMenuContext, tx: &mut Tx) {
+    if !copy_image::pick(&mut attachments_of(s), id, tx) {
+        agent_window::pick_note_menu(s, id, ctx, tx);
+    }
+}
+
 /// Where a kept whole-note view sits in the text: a quiet line that opens it.
 fn kept_view(look: &Look, at: usize) -> El {
     row()
@@ -388,6 +405,12 @@ pub(super) fn view(s: &State, cx: &mut Cx<State>) -> El {
     win.children(settings::view(s, &chrome, dark, room))
 }
 
+/// The line about a newer version, when this is its place. Settings show it themselves.
+fn updates_line(s: &State, c: &Chrome, place: updates::Place, here: bool) -> Option<El> {
+    let here = here && !s.prefs.open;
+    here.then(|| updates::line(&s.updates, c, place)).flatten()
+}
+
 /// The list and the page, with what floats over them.
 fn window(s: &State, cx: &mut Cx<State>, dark: bool, chrome: &Chrome) -> El {
     let look = Look::new(dark);
@@ -408,7 +431,8 @@ fn window(s: &State, cx: &mut Cx<State>, dark: bool, chrome: &Chrome) -> El {
     let shown_board = board::showing(&open.ui)
         .filter(|_| s.history_view.is_none())
         .map(|sf| {
-            let ui_look = mm_ui::Look::new(dark).width(text_w);
+            let look = look.zoomed(s.zoom.level());
+            let ui_look = card_look(s, &look).width(text_w);
             if mm_ui::board::board_of(sf).is_some() {
                 let view = board::view_of(&open.ui, &open.editor);
                 mm_ui::render::board(&view, &open.ui.ui, &sf.id, &ui_look, ui_of)
@@ -519,6 +543,7 @@ fn window(s: &State, cx: &mut Cx<State>, dark: bool, chrome: &Chrome) -> El {
         deleted: s.trash.count,
         trash: s.trash.shown.then(|| trash_view::sidebar(s, chrome)),
         folders: folders::block(s, chrome),
+        update: updates_line(s, chrome, updates::Place::List, s.sidebar),
         clock: &clock,
     };
     let margin = (!margin.is_empty()).then(|| col().w_full().gap(12.0).children(margin));
@@ -530,8 +555,10 @@ fn window(s: &State, cx: &mut Cx<State>, dark: bool, chrome: &Chrome) -> El {
         glass,
         tools,
         search: None,
+        update: updates_line(s, chrome, updates::Place::Bottom, !s.sidebar),
     };
-    let mut win = shell::window(chrome, list, bar, page, margin, toggle, &ACTIONS);
+    let mut win = shell::window(chrome, list, bar, page, margin, toggle, &ACTIONS)
+        .on_key_preview(agent_window_key);
     // The agent window hangs from where it was opened, over everything.
     let system = agent_window::System {
         reduced_transparency: cx.system_reduced_transparency(),

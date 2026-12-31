@@ -152,6 +152,9 @@ pub struct Jobs {
     /// The files handed to the last share sheet (tests).
     #[cfg(test)]
     shared: Vec<PathBuf>,
+    /// The next jobs' workers can't start (tests).
+    #[cfg(test)]
+    no_worker: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,7 +186,6 @@ impl Jobs {
     }
 
     /// Whether a job is still being written.
-    #[cfg(test)]
     pub fn busy(&self) -> bool {
         self.running > 0
     }
@@ -191,24 +193,32 @@ impl Jobs {
     fn start(&mut self, what: What, note: Source, dir: PathBuf) {
         let (done, wake) = (self.done.clone(), self.wake.clone());
         let title = note.title.clone();
-        let started = std::thread::Builder::new()
-            .name("mm-share".into())
-            .spawn(move || {
-                let result = write(what, &dir, &note);
-                if let Ok(mut d) = done.lock() {
-                    d.push(Done {
-                        what,
-                        title: note.title,
-                        dir,
-                        result,
-                    });
-                }
-                if let Some(wake) = wake {
-                    wake();
-                }
-            });
+        let worker = std::thread::Builder::new().name("mm-share".into());
+        // No computer has room for a stack this big, so the worker can't start.
+        #[cfg(test)]
+        let worker = if self.no_worker {
+            worker.stack_size(usize::MAX / 2)
+        } else {
+            worker
+        };
+        let started = worker.spawn(move || {
+            let result = write(what, &dir, &note);
+            if let Ok(mut d) = done.lock() {
+                d.push(Done {
+                    what,
+                    title: note.title,
+                    dir,
+                    result,
+                });
+            }
+            if let Some(wake) = wake {
+                wake();
+            }
+        });
+        // Counted even when it couldn't start: [`poll`] takes one off for every job it finds done.
+        self.running += 1;
         match started {
-            Ok(_) => self.running += 1,
+            Ok(_) => {}
             Err(e) => {
                 if let Ok(mut d) = self.done.lock() {
                     d.push(Done {

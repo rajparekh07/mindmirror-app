@@ -156,6 +156,12 @@ impl Prefs {
         self.fields.write(a)
     }
 
+    /// An agent is being checked, tested or signed in to from settings.
+    pub fn checking(&self) -> bool {
+        let running = |c: &Checked| c.check.running();
+        self.checks.values().any(running) || self.draft_check.as_ref().is_some_and(running)
+    }
+
     /// The agents @mentions offer, and the default.
     pub fn roster(&self) -> crate::mention::Roster {
         let s = self.settings();

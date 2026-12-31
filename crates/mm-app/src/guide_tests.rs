@@ -74,7 +74,7 @@ fn a_new_install_opens_on_the_guide_ready_to_ask() {
     let mac = Mac::new();
     let s = mac.launch();
     assert_eq!(titles(&s), ["Set up mindmirror"]);
-    assert!(s.guide_opened);
+    assert!(s.focus_note);
     let open = s.notes.open();
     assert!(open.edited.is_some(), "dated like any note on disk");
     let doc = &open.editor.doc;
@@ -93,7 +93,7 @@ fn an_empty_folder_gets_the_guide_and_only_once() {
     s.quit();
     let s = mac.launch();
     assert_eq!(titles(&s), ["Set up mindmirror"]);
-    assert!(!s.guide_opened);
+    assert!(!s.focus_note);
     assert_eq!(mac.files(), [FILE]);
 }
 
@@ -134,7 +134,7 @@ fn someone_with_notes_gets_no_guide() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, text).unwrap();
         let s = mac.launch();
-        assert!(!s.guide_opened, "{name}");
+        assert!(!s.focus_note, "{name}");
         assert!(!mac.notes().join(FILE).exists(), "{name}");
     }
 }

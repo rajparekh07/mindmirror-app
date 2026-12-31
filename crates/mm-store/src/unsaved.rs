@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::fsutil::fingerprint;
+use crate::store::Held;
 use crate::{NoteId, Result};
 
 /// The folder of notes kept while they can't be saved in a notes folder.
@@ -22,7 +23,7 @@ pub struct Unsaved {
 }
 
 /// One kept note.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Kept {
     /// Which note it is: stable for the note while the app runs, unique across launches.
     #[serde(skip)]
@@ -35,13 +36,23 @@ pub struct Kept {
     /// The note in the notes folder that this is newer text of. `None` for one without a file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<KeptOf>,
+    /// When it was typed, in milliseconds since 1970: of two copies of one note, the later is
+    /// the newer. 0 in a copy an earlier version kept.
+    #[serde(default)]
+    pub at: u64,
+    /// When the app first found that the note it's of couldn't be read, in the same milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread_since: Option<u64>,
 }
 
-/// The note a kept text belongs to, and the text of its file that it was typed over.
+/// The note a kept text belongs to, and what its file may hold that the text was typed over.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct KeptOf {
     pub id: NoteId,
     base: u64,
+    /// What a save that failed was writing, which may have reached the file all the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tried: Option<u64>,
 }
 
 impl KeptOf {
@@ -50,12 +61,23 @@ impl KeptOf {
         KeptOf {
             id,
             base: fingerprint(file_text.as_bytes()),
+            tried: None,
+        }
+    }
+
+    /// Newer text of note `id`, whose file is as `held` says.
+    pub(crate) fn held(id: &NoteId, held: &Held) -> KeptOf {
+        KeptOf {
+            id: id.clone(),
+            base: held.version.hash,
+            tried: held.tried.map(|v| v.hash),
         }
     }
 
     /// Whether the file still holds what the text was typed over, so the text can take its place.
     pub fn is_over(&self, file_text: &str) -> bool {
-        self.base == fingerprint(file_text.as_bytes())
+        let now = fingerprint(file_text.as_bytes());
+        self.base == now || self.tried == Some(now)
     }
 }
 
@@ -74,8 +96,7 @@ impl Unsaved {
             key: key.to_owned(),
             title: title.to_owned(),
             markdown: markdown.to_owned(),
-            folder: None,
-            note: None,
+            ..Kept::default()
         })
     }
 
@@ -125,7 +146,7 @@ impl Unsaved {
         }
     }
 
-    /// Every kept note, oldest key first. A file that can't be read is skipped (and left in
+    /// Every kept note, in the order they were typed. A file that can't be read is skipped (and left in
     /// place), so one bad file never hides the others. No folder: none.
     pub fn list(&self) -> Result<Vec<Kept>> {
         let entries = match fs::read_dir(&self.dir) {
@@ -150,7 +171,7 @@ impl Unsaved {
                 out.push(kept);
             }
         }
-        out.sort_by(|a, b| a.key.cmp(&b.key));
+        out.sort_by(|a, b| (a.at, &a.key).cmp(&(b.at, &b.key)));
         Ok(out)
     }
 
@@ -228,11 +249,34 @@ mod tests {
         };
         u.put_kept(&trip).unwrap();
         assert_eq!(u.list().unwrap()[1], trip);
-        let of = trip.note.unwrap();
+        let of = trip.note.clone().unwrap();
         assert!(of.is_over("Trip\n") && !of.is_over("Trip\n\nchanged\n"));
+        // The one typed last comes last, whatever its key.
+        let later = Kept {
+            key: "0-note-1".into(),
+            at: 5,
+            unread_since: Some(7),
+            ..trip.clone()
+        };
+        u.put_kept(&later).unwrap();
+        assert_eq!(u.list().unwrap()[1..], [trip, later]);
+        u.remove("0-note-1").unwrap();
         u.remove("1-note-1").unwrap();
         u.remove("1-note-1").unwrap();
         assert_eq!(u.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_copy_an_earlier_version_kept_is_read() {
+        let dir = TempDir::new();
+        let json = format!(
+            r#"{{"title": "Trip", "markdown": "Trip\npack\n", "note": {{"id": "abc", "base": {}}}}}"#,
+            fingerprint(b"Trip\n")
+        );
+        fs::write(dir.path().join("1-note-1.json"), json).unwrap();
+        let kept = Unsaved::new(dir.path()).list().unwrap();
+        assert_eq!((kept[0].at, kept[0].unread_since), (0, None));
+        assert!(kept[0].note.as_ref().unwrap().is_over("Trip\n"));
     }
 
     #[test]

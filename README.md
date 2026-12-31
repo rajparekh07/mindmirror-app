@@ -4,6 +4,8 @@ A minimal notes editor with agents built in. You type in a clean page, ask an ag
 with Cmd+Return, and the answer (text or a small UI the agent builds) lands right under it. Agents
 connect over ACP (Agent Client Protocol); the UI they build is a subset of A2UI, drawn with Rune.
 
+Shift+Cmd+Return opens a small window to ask from anywhere in the app.
+
 mindmirror runs on Macs with Apple silicon. Its checks also run on Linux, without a display.
 
 ## Build and run
@@ -22,7 +24,7 @@ The toolchain comes from `rust-toolchain.toml` (it matches the pinned Rune revis
 CLI is installed from the same revision:
 
 ```sh
-cargo install --git https://github.com/anomalyco/rune --rev a29d16a1a9afc0e76fe28f85fd63ccce846ae600 --locked rune-cli
+cargo install --git https://github.com/anomalyco/rune --rev 60692252b953373ac66b1322550544fcb3999d4f --locked rune-cli
 ```
 
 ## Install on your Mac
@@ -35,6 +37,15 @@ signed and notarized. Intel Macs aren't built yet.
 
 Notes go in `~/mindmirror`. The first launch puts one there: a short setup guide
 (`crates/mm-app/src/guide.md`) to follow and then delete. It never comes back.
+
+On a Mac, mindmirror updates itself. It looks for a newer version when it opens and once a day, and says so in
+a line under the notes list. Update downloads it, checks it, and starts mindmirror again on the same
+note, once no agent is answering and everything you typed is saved. It installs only a newer
+mindmirror that's signed with the same Developer ID and notarized by Apple. **Check for Updates…** in
+the mindmirror menu looks at once, and Settings (⌘,) > Updates turns the looking off. To look, it asks
+GitHub for the newest release; it sends nothing about you or your notes. mindmirror has to be in your
+Applications folder. A build you make yourself doesn't update itself. Version 0.0.1 can't
+either: download the new one once.
 
 To build the app on your Mac: `scripts/bundle-mac.sh` (needs the `rune` CLI above; output goes to
 `dist/`). A build you make this way isn't signed with a Developer ID. Every push to `main` also
@@ -139,11 +150,18 @@ folder later (Choose… or Use Default) doesn't copy the notes back out of iClou
 | `crates/mm-sandbox` | Runs the JavaScript of an agent's `Canvas` in QuickJS, with no file or network access and strict limits. |
 | `crates/mm-settings` | The settings file: agents, permissions, the notes folder. Also finds an agent's program. |
 | `crates/mm-icloud` | iCloud Drive for the notes: is this Mac signed in, where the notes go, System Settings. |
+| `crates/mm-update` | Looks for a newer mindmirror, checks that it's genuine and puts it in the app's place. |
 | `crates/mm-fake-agent` | A scripted ACP agent for the end-to-end tests. Not shipped. |
 
 `snapshots/` holds a reference picture of every scene `mm-app --list-scenes` prints: the window in
 each of its states, light and dark. [AGENTS.md](AGENTS.md) says more about each crate, the checks to
 run and the rules to keep, for people and for agents.
+
+## Crash log
+
+If mindmirror closes by itself, `~/Library/Logs/mindmirror/crashes.log` says where in the code it
+happened: one line with the time, the version and the place. The error's own text is left out, since
+it can quote a note. The file stays on your computer and under 16 KB.
 
 ## History
 
@@ -153,7 +171,7 @@ agent showed. For a card it keeps only which card and which button was pressed, 
 typed into it. The agent's own answer after a press is kept as answer text, so if an agent
 repeats a typed value back, that value ends up in the history.
 
-Rune: https://github.com/anomalyco/rune, pinned to dev at `a29d16a1a9afc0e76fe28f85fd63ccce846ae600`.
+Rune: https://github.com/anomalyco/rune, pinned to dev at `60692252b953373ac66b1322550544fcb3999d4f`.
 
 ## Contributing
 

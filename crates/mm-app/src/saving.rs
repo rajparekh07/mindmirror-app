@@ -85,24 +85,26 @@ impl State {
                 }
                 self.fit_view();
                 // Notes typed earlier while no folder could open come in now.
-                self.recover_unsaved();
+                let recovered = self.recover_unsaved();
                 if std::mem::take(&mut self.first_launch) && new_folder {
-                    self.guide_opened = self.add_guide(&problems);
+                    self.focus_note = self.add_guide(&problems);
                 }
+                self.reopen_note();
                 self.refresh_trash_count();
                 if !problems.is_empty() {
                     let n = problems.len();
                     for p in &problems {
                         eprintln!("mindmirror: can't read {p}");
                     }
-                    self.say(
-                        format!(
-                            "{n} {} in the folder couldn't be read, so {} left out.",
-                            if n == 1 { "note" } else { "notes" },
-                            if n == 1 { "it's" } else { "they're" }
-                        ),
-                        false,
+                    let mut msg = format!(
+                        "{n} {} in the folder couldn't be read, so {} left out.",
+                        if n == 1 { "note" } else { "notes" },
+                        if n == 1 { "it's" } else { "they're" }
                     );
+                    if let Some(also) = recovered {
+                        msg = format!("{msg} {also}");
+                    }
+                    self.say(msg, false);
                 }
             }
             Err(mm_store::Error::NotDownloaded(_)) => {
@@ -147,6 +149,7 @@ impl State {
             return false;
         }
         self.unsaved_behind |= matches!(self.disk, Disk::Off) || self.waiting_to_save.contains(&id);
+        self.updates.typed(now);
         let Disk::Open(lib) = &mut self.disk else {
             // In memory: keep the Markdown current for search.
             if let Some((md, _)) = note.markdown_now() {
@@ -461,6 +464,7 @@ pub(super) fn attachments_of(s: &mut State) -> Attach<'_> {
         ed: &mut note.editor,
         att: &mut s.attachments,
         files,
+        note: Some(note.id),
     }
 }
 

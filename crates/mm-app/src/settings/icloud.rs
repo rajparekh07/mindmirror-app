@@ -266,7 +266,7 @@ impl State {
     }
 
     /// Whether a note in the window holds any text.
-    pub(super) fn window_has_text(&mut self) -> bool {
+    pub(crate) fn window_has_text(&mut self) -> bool {
         self.notes
             .iter_mut()
             .any(|n| !window_text(n).trim().is_empty())

@@ -6,6 +6,10 @@
 #   APPLE_SIGN_IDENTITY   the Developer ID Application certificate: its name or its SHA-1
 #   NOTARY_PROFILE        the keychain profile made with `xcrun notarytool store-credentials`
 #   MM_BUILD_VERSION      CFBundleVersion (default: 200 plus the number of commits)
+#   MM_TRY_UPDATES=1      a build to try updating with, never to publish (RELEASING.md)
+#
+# It makes two files, and a release has both: mindmirror.dmg, and mindmirror-update.json, which tells
+# the app what the newest version is. The build fails when the app people have couldn't update to it.
 set -euo pipefail
 
 out="${1:-dist}"
@@ -22,7 +26,18 @@ fail() {
 cd "$(git rev-parse --show-toplevel)"
 [[ -z "$(git status --porcelain)" ]] || fail "commit or stash your changes first"
 
-# Earlier builds went up to about 140 and a build number must never go down, so this starts at 200.
+# What people have now: GitHub sends the newest release's address on to its tag's.
+releases=https://github.com/rajparekhinc/mindmirror-app/releases
+published="$(curl -fsS -o /dev/null -w '%{redirect_url}' "$releases/latest")"
+published="${published##*/tag/mindmirror-}"
+[[ "$published" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "can't tell the newest version at $releases"
+version="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
+if [[ "$version" == "$published" || "$(printf '%s\n' "$published" "$version" | sort -V | tail -1)" != "$version" ]]; then
+  fail "the version is $version and people have $published already: raise it first"
+fi
+
+# Builds up to 0.0.2 went up to 153 and a build number must never go down, so this starts at 200.
+[[ "$(git rev-parse --is-shallow-repository)" == false ]] || fail "use a full clone: the build number counts the commits"
 export MM_BUILD_VERSION="${MM_BUILD_VERSION:-$((200 + $(git rev-list --count HEAD)))}"
 
 # Keep this Mac's folder names out of the binary. Later mappings win, so the broadest comes first.
@@ -52,6 +67,10 @@ codesign --verify --deep --strict "$app"
 signature="$(codesign -dvv "$app" 2>&1)"
 [[ "$signature" == *"Authority=Developer ID Application"* ]] ||
   fail "the app isn't signed with a Developer ID"
+plist() {
+  /usr/libexec/PlistBuddy -c "Print :$1" "$app/Contents/Info.plist"
+}
+[[ "$(plist CFBundleShortVersionString)" == "$version" ]] || fail "the app isn't version $version"
 if grep -raqF "$HOME/" "$app"; then
   fail "the app has this Mac's home folder in it"
 fi
@@ -84,5 +103,22 @@ spctl -a -vv -t exec "$mount/mindmirror.app"
 xcrun stapler validate "$mount/mindmirror.app"
 diff -r "$app" "$mount/mindmirror.app"
 
+# What the app reads to know there's a new version. Then the app itself checks, as it does before
+# it updates, that the version people have would install this one.
+facts="$out/mindmirror-update.json"
+printf '{ "version": "%s", "min_macos": "%s", "size": %s }\n' \
+  "$version" "$(plist LSMinimumSystemVersion)" "$(stat -f %z "$dmg")" >"$facts"
+checked="$("$app/Contents/MacOS/mm-app" check-release "$out" "$published")" ||
+  fail "people on $published couldn't update to this"
+echo "$checked"
+# Only a build to try updating with looks on this Mac.
+looks_at="$releases"
+if [[ -n "${MM_TRY_UPDATES:-}" ]]; then looks_at=http://127.0.0.1:8765/releases; fi
+[[ "$checked" == *" from $looks_at" ]] || fail "the app doesn't look for updates at $looks_at"
+
 shasum -a 256 "$dmg"
-echo "release-mac: ok ($dmg, build $MM_BUILD_VERSION, commit $(git rev-parse HEAD))"
+shasum -a 256 "$facts"
+if [[ -n "${MM_TRY_UPDATES:-}" ]]; then
+  echo "release-mac: a build to try updating with. Don't publish it."
+fi
+echo "release-mac: ok ($dmg and ${facts##*/}, build $MM_BUILD_VERSION, commit $(git rev-parse HEAD))"

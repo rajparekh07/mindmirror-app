@@ -18,7 +18,7 @@ use crate::library::Library;
 use crate::notes::{NoteId, Notes};
 use crate::{
     agent_window, ask, board, card_preview, commands, dates, duplicate, find, folders, mention,
-    settings, share, trash_view, unsaved, zoom,
+    settings, share, trash_view, unsaved, updates, zoom,
 };
 
 /// The environment variable naming the notes folder.
@@ -133,8 +133,11 @@ pub(crate) struct State {
     /// There was no settings file when the app started, and no notes folder has opened yet: the
     /// first one gets the setup guide if it's new (see [`crate::guide`]).
     pub(super) first_launch: bool,
-    /// The setup guide was just written and opened.
-    pub(super) guide_opened: bool,
+    /// The note takes the keys on the next frame: the setup guide was just written, or the app
+    /// started again after an update.
+    pub(super) focus_note: bool,
+    /// A newer version of the app (see [`crate::updates`]).
+    pub(super) updates: updates::Updates,
 }
 
 /// How long a note stays open before its earlier session is loaded ahead of its first ask.
@@ -216,7 +219,8 @@ impl Default for State {
             find: find::Find::default(),
             folders: folders::Folders::default(),
             first_launch: false,
-            guide_opened: false,
+            focus_note: false,
+            updates: updates::Updates::default(),
         }
     }
 }
@@ -224,8 +228,13 @@ impl Default for State {
 impl State {
     /// The window's first state: notes come from the notes folder on the first frame.
     pub(super) fn on_disk() -> State {
+        // First, so a panic while the rest starts is logged too. A headless render writes nothing
+        // to the home folder.
+        if !rune::is_headless() {
+            crate::panic_log::install();
+        }
         let named = std::env::var_os(NOTES_ENV)
-            .filter(|v| !v.is_empty())
+            .filter(|v| !v.is_empty() && !is_scene())
             .map(PathBuf::from);
         let mut prefs = load_prefs();
         // The app itself checks iCloud on the Mac it runs on; scenes and tests never do.
@@ -239,6 +248,7 @@ impl State {
             .map(|dir| mm_store::Unsaved::new(dir.join(unsaved::FOLDER)));
         let mut s = State::starting(prefs, named, ask::Permissions::from_settings());
         s.unsaved = unsaved;
+        s.updates.on = updates::UPDATES && !rune::is_headless();
         if !ask::agents_may_start() {
             // Nothing for an agent that won't run: no session ahead of the first ask, no tool
             // server, and so no skill files in the notes folder.
@@ -290,9 +300,14 @@ impl State {
         s
     }
 
-    /// Whether the note's own page is on screen, so zooming has something to zoom: not
-    /// settings, Recently Deleted, the History view or a whole-note board.
+    /// Whether the note is on screen, as text or as a whole-note view, so zooming has something
+    /// to zoom: not settings, Recently Deleted or the History view.
     pub(super) fn page_zooms(&self) -> bool {
+        !self.prefs.open && self.note_shown()
+    }
+
+    /// Whether Find in Note has text to look through: a whole-note view covers it.
+    pub(super) fn can_find(&self) -> bool {
         !self.prefs.open && self.text_shown()
     }
 
@@ -352,11 +367,26 @@ pub(super) fn ui_of(s: &mut State) -> &mut mm_ui::UiState {
     &mut s.notes.open_mut().ui.ui
 }
 
+/// Whether this run draws a scene (`--scene`), as scripts/snapshot.sh does. A scene brings all it
+/// shows, so the settings and notes folder named in the shell it runs in aren't for it.
+fn is_scene() -> bool {
+    let names_one = |a: std::ffi::OsString| {
+        a.to_str()
+            .is_some_and(|a| a == "--scene" || a.starts_with("--scene="))
+    };
+    rune::is_headless() && std::env::args_os().skip(1).any(names_one)
+}
+
+/// Whether `$MINDMIRROR_SETTINGS` names a settings file for this run.
+pub(super) fn settings_named() -> bool {
+    !is_scene() && std::env::var_os(mm_settings::SETTINGS_ENV).is_some_and(|v| !v.is_empty())
+}
+
 /// The settings file: `$MINDMIRROR_SETTINGS`, or the platform's place for it. Headless runs
-/// without `$MINDMIRROR_SETTINGS` keep settings in memory, so snapshots never read the user's.
+/// without `$MINDMIRROR_SETTINGS`, and scenes, keep settings in memory, so snapshots never read
+/// the user's.
 fn load_prefs() -> settings::Prefs {
-    let named = std::env::var_os(mm_settings::SETTINGS_ENV).is_some_and(|v| !v.is_empty());
-    let path = if rune::is_headless() && !named {
+    let path = if rune::is_headless() && !settings_named() {
         None
     } else {
         mm_settings::default_path()
