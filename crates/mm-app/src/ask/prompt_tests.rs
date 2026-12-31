@@ -464,3 +464,76 @@ fn an_answer_reopened_from_the_history_takes_its_prompts_place() {
     click(&mut rt, "answer:2/keep");
     assert_eq!(md(&rt), "Trip\nLayers.\nAfter\n");
 }
+
+/// How far the line "After" is under answer 1's block, and the block's height, as laid out.
+fn below_the_block(rt: &mut Runtime<State>) -> (f32, f32) {
+    let block = Rc::new(std::cell::Cell::new(None));
+    let seen = block.clone();
+    rt.update(|_, tx| tx.read_layout("answer:1/block", move |_: &mut State, r, _| seen.set(r)));
+    let [_, y, _, h] = block.get().expect("laid out");
+    let at = rt.state.notes.open().editor.doc.text.find("After");
+    let line = rt.text_line("note", at.expect("the last line"));
+    (line.expect("its line").rect[1] - (y + h), h)
+}
+
+#[test]
+fn what_follows_an_answer_stays_right_under_it_while_typing() {
+    let long = "A longer answer that goes on to a second line when the page is narrow. ".repeat(4);
+    let (mut rt, _) = answered(TRIP, "pack?", &long);
+    rt.poll = Some(crate::poll);
+    caret_after(&mut rt, "After");
+    let given = |rt: &Runtime<State>| {
+        let drawn = rt.state.asks.heights.drawn.borrow();
+        drawn.get("answer:1").and_then(|d| d.height)
+    };
+    let one_frame = |rt: &mut Runtime<State>| {
+        rt.key(rune::KeyEvent {
+            key: Key::Text("a".into()),
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+    };
+    let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+    let (gap, tall) = below_the_block(&mut rt);
+    one_frame(&mut rt);
+    let taken = given(&rt).expect("typing takes the height it had");
+    assert!(taken > tall, "with the space around it: {taken} {tall}");
+    let is = |rt: &mut Runtime<State>, tall: f32| {
+        let (g, t) = below_the_block(rt);
+        assert!(near(g, gap) && near(t, tall), "{g} {t}, not {gap} {tall}");
+    };
+    is(&mut rt, tall);
+
+    // A block that changes in the same frame as a key is measured.
+    rt.state.asks.toggle_fold("answer:1");
+    one_frame(&mut rt);
+    let folded = below_the_block(&mut rt).1;
+    assert!(folded < tall, "{folded} {tall}");
+    is(&mut rt, folded);
+    rt.state.asks.toggle_fold("answer:1");
+    one_frame(&mut rt);
+    is(&mut rt, tall);
+    rt.set_viewport((500.0, 900.0), 2.0);
+    one_frame(&mut rt);
+    let narrow = below_the_block(&mut rt).1;
+    assert!(narrow > tall, "{narrow} {tall}");
+    is(&mut rt, narrow);
+
+    // A height that's wrong all the same is put right by the next frame.
+    one_frame(&mut rt);
+    let wrong = |rt: &mut Runtime<State>| {
+        let mut drawn = rt.state.asks.heights.drawn.borrow_mut();
+        let d = drawn.get_mut("answer:1").expect("drawn");
+        (d.height, d.block) = (Some(10.0), 4.0);
+    };
+    wrong(&mut rt);
+    one_frame(&mut rt);
+    is(&mut rt, narrow);
+
+    // And once nobody types, nothing keeps the window drawing.
+    let still = (0..300).any(|_| {
+        rt.frame(1.0 / 60.0);
+        !rt.animating()
+    });
+    assert!(still);
+}

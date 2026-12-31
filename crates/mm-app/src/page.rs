@@ -1,7 +1,9 @@
 //! Drawing the window: the open note's page with its answers and cards, and the whole view
 //! around it.
 
-use rune::{Cx, El, FieldMenuContext, PopupMenu, Span, TextStyle, Tx, col, el, row, text};
+use rune::{
+    Cx, El, FieldMenuContext, LineWidgetHeight, PopupMenu, Span, TextStyle, Tx, col, el, row, text,
+};
 
 use crate::ask::block;
 use crate::asking::{answer_settings, keep_answer};
@@ -82,10 +84,12 @@ pub(super) fn note(s: &State, look: &Look, text_w: f32) -> (El, Vec<El>) {
     let ed = &open.editor;
     let cards = &open.ui;
     let mut margin = Vec::new();
+    let hidden = s.asks.hidden_prompts(ed);
     let dim: Vec<Span> = s
         .asks
         .dimmed(ed)
         .into_iter()
+        .filter(|r| !hidden.iter().any(|(_, h)| h == r))
         .map(|r| Span::new(r.start, r.end).color(look.secondary))
         .collect();
     let dark = look.dark;
@@ -102,10 +106,8 @@ pub(super) fn note(s: &State, look: &Look, text_w: f32) -> (El, Vec<El>) {
         .show_zoomed(ed, folder.as_deref(), text_w, look.zoom);
     show_faces(s, look, &mut shown);
     let chips = shown.clone();
-    let hidden = s.asks.hidden_prompts(ed);
-    s.asks
-        .hidden_drawn
-        .replace(hidden.iter().map(|(id, _)| id.clone()).collect());
+    let out_of_sight: Vec<ask::AskId> = hidden.iter().map(|(id, _)| id.clone()).collect();
+    s.asks.hidden_drawn.replace(out_of_sight.clone());
     let mut field = editor::page(ed, look, &dim, &shown, editor_of, attachments_of)
         .pill_style(move |id| {
             if ask::is_answer(id) {
@@ -160,27 +162,34 @@ pub(super) fn note(s: &State, look: &Look, text_w: f32) -> (El, Vec<El>) {
                 .iter()
                 .map(|sid| margin_card(card(cards, sid, &margin_look, look), sid, look)),
         );
-        // Keep the mark with the ask's last word so it never wraps onto a line alone.
-        let word = ed.doc.text[..range.start]
-            .trim_end()
-            .rfind(char::is_whitespace)
-            .map_or(0, |i| i + 1);
-        field = field
-            .no_wrap_range(word.min(range.start)..range.end)
-            .line_widget_auto(
-                range.end,
-                block::answer_block(
-                    id,
-                    a,
-                    &s.asks.face_of(id),
-                    look,
-                    asks_of,
-                    inline,
-                    keep_answer,
-                    agent_window::answer_menu,
-                    answer_settings,
-                ),
-            );
+        let face = s.asks.face_of(id);
+        let block = block::answer_block(
+            id,
+            a,
+            &face,
+            look,
+            asks_of,
+            inline,
+            keep_answer,
+            agent_window::answer_menu,
+            answer_settings,
+        );
+        // Given its height when that's known, so Rune needn't lay the whole text out again.
+        let sized = (text_w.to_bits(), look.zoom.to_bits(), waiting, &face.name);
+        let height = match s.asks.heights.known(id, a, sized) {
+            Some(h) => LineWidgetHeight::Fixed(h),
+            None => LineWidgetHeight::Auto,
+        };
+        field = field.line_widget_with_height(range.end, height, block);
+        // With its prompt out of sight the mark is alone on its line.
+        if !out_of_sight.iter().any(|h| h == id) {
+            // Keep the mark with the ask's last word so it never wraps onto a line alone.
+            let word = ed.doc.text[..range.start]
+                .trim_end()
+                .rfind(char::is_whitespace)
+                .map_or(0, |i| i + 1);
+            field = field.no_wrap_range(word.min(range.start)..range.end);
+        }
     }
     let mut drawn_once = std::collections::HashSet::new();
     for (range, id) in ed.doc.pills() {
