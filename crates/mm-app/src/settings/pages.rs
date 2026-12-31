@@ -20,6 +20,7 @@ use super::view::{
 use super::wording::{describe, shown_name};
 use crate::State;
 use crate::agent_picker::{self, Style};
+use crate::desktop::words;
 use crate::faces::Face;
 use crate::shell::Chrome;
 use rune::color::oklch;
@@ -374,7 +375,7 @@ pub fn lists(s: &State, c: &Chrome, dark: bool) -> El {
                 .gap(10.0)
                 .child(section(
                     "Your agents",
-                    "⌘Return in a note asks the default agent. Type @ to ask another one.",
+                    &words("⌘Return in a note asks the default agent. Type @ to ask another one."),
                     c,
                 ))
                 .child(listed(c, "agents", "Your agents", mine)),
@@ -415,8 +416,8 @@ fn line(c: &Chrome, key: &str, label: &str, under: Option<El>, control: El) -> E
         .child(control)
 }
 
-fn small(c: &Chrome, key: &'static str, words: impl Into<String>) -> El {
-    text(words.into())
+fn small(c: &Chrome, key: &'static str, says: impl Into<String>) -> El {
+    text(says.into())
         .key(key)
         .font(SMALL)
         .color(c.secondary)

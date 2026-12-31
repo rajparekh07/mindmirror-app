@@ -12,6 +12,7 @@ use mm_settings::{Agent, CLAUDE_CODE_ID, Settings};
 use super::wording::shown_name;
 use crate::ask::link::Connector;
 use crate::ask::{self, Launch};
+use crate::desktop::words;
 
 /// The ready-made agent `agent` still is: one of [`mm_settings::PRESETS`] with its id and
 /// program. One the user pointed at another program keeps none of the preset's hints.
@@ -53,7 +54,10 @@ pub fn named_link(launches: Launches) -> ask::NamedLink {
             .unwrap_or_else(PoisonError::into_inner)
             .get(id)
             .cloned()
-            .unwrap_or_else(|| Err(format!("There is no agent “{id}” in Settings (⌘,).")));
+            .unwrap_or_else(|| {
+                let settings = words("Settings (⌘,)");
+                Err(format!("There is no agent “{id}” in {settings}."))
+            });
         ask::launch_link(launch, out)
     })
 }
@@ -63,14 +67,14 @@ pub fn named_link(launches: Launches) -> ask::NamedLink {
 pub fn launch(settings: &Settings, folder: Option<&Path>) -> Result<Launch, String> {
     let agent = settings
         .default_agent()
-        .ok_or("No agent is set up. Add one in Settings (⌘,).")?;
+        .ok_or_else(|| words("No agent is set up. Add one in Settings (⌘,)."))?;
     launch_agent(agent, folder)
 }
 
 /// What `agent` starts as, run in `folder`.
 pub fn launch_agent(agent: &Agent, folder: Option<&Path>) -> Result<Launch, String> {
     if let Some(why) = agent.problem() {
-        return Err(format!("{why} Fix it in Settings (⌘,)."));
+        return Err(format!("{why} Fix it in {}.", words("Settings (⌘,)")));
     }
     let folder = folder.ok_or("There's no notes folder for the agent to work in.")?;
     let home = std::env::var_os("HOME").map(PathBuf::from);
@@ -95,8 +99,8 @@ pub fn launch_agent(agent: &Agent, folder: Option<&Path>) -> Result<Launch, Stri
         command,
         own_path: agent.env.contains_key("PATH"),
         folder: folder.to_owned(),
-        install: hints.map(|p| p.install.to_owned()),
-        sign_in: hints.map(|p| p.sign_in.to_owned()),
+        install: hints.map(|p| words(p.install).into_owned()),
+        sign_in: hints.map(|p| words(p.sign_in).into_owned()),
     })
 }
 
@@ -226,23 +230,25 @@ pub fn resolve_with(
         Located::Missing { program } => program,
     };
     let node = if matches!(program.as_str(), "npx" | "node" | "npm") {
-        " The agent needs Node.js: install it (nodejs.org or Homebrew), or"
+        words(" The agent needs Node.js: install it (nodejs.org or Homebrew), or")
     } else {
-        " Install it, or"
+        " Install it, or".into()
     };
     let (node, install) = match install {
         // A preset says what to install; the general advice would say it twice.
-        Some(i) if !program.contains('/') => (" Or", format!(" {i}")),
+        Some(i) if !program.contains('/') => (" Or".into(), format!(" {i}")),
         _ => (node, String::new()),
     };
+    let settings = words("Settings (⌘,)");
     Err(if program.contains('/') {
         format!(
-            "Couldn't find “{program}”, or it can't be run.{node} fix the command in Settings (⌘,)."
+            "Couldn't find “{program}”, or it can't be run.{node} fix the command in {settings}."
         )
     } else {
+        let looked =
+            words("mindmirror looked on your shell's PATH and in Homebrew, nvm and ~/.local/bin.");
         format!(
-            "Couldn't find “{program}”. mindmirror looked on your shell's PATH and in Homebrew, \
-             nvm and ~/.local/bin.{install}{node} put its full path in Settings (⌘,)."
+            "Couldn't find “{program}”. {looked}{install}{node} put its full path in {settings}."
         )
     })
 }

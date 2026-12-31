@@ -9,6 +9,7 @@ use rune::{KeyEvent, Tx};
 
 use super::wording::shown_name;
 use crate::State;
+use crate::desktop::words;
 
 /// The app menu's Settings… item and the line above it, as in every Mac app: under About, with
 /// ⌘, as its key. AppKit hands a menu item's key to the menu before any view, so ⌘, opens settings
@@ -115,8 +116,9 @@ impl State {
         let stays = if kept.len() == 1 { "stays" } else { "stay" };
         self.say(
             format!(
-                "{} {stays} Supervised. You can change that in Settings (⌘,).",
-                kept.join(", ")
+                "{} {stays} Supervised. You can change that in {}.",
+                kept.join(", "),
+                words("Settings (⌘,)")
             ),
             false,
         );
@@ -218,9 +220,11 @@ impl State {
             };
             if !written.is_some_and(|w| w.failed.is_empty()) {
                 self.say(
-                    "The notes typed here aren't in a folder yet, and the notes folder can't be \
-                     opened, so they stay in this window. Choose another folder in Settings (⌘,) \
-                     to save them.",
+                    words(
+                        "The notes typed here aren't in a folder yet, and the notes folder can't \
+                         be opened, so they stay in this window. Choose another folder in Settings \
+                         (⌘,) to save them.",
+                    ),
                     false,
                 );
                 return;

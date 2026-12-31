@@ -75,21 +75,28 @@ fn keys_and_places_have_their_linux_names() {
     }
 }
 
-/// The guide, its prompt and the window name nothing a Linux desktop doesn't have.
+/// The guide, its prompt, every ready-made agent's advice and the window name nothing that a
+/// Linux desktop doesn't have.
 #[test]
 fn nothing_the_window_says_on_linux_is_only_true_on_a_mac() {
     show_linux();
-    let mut said = vec![
-        crate::guide::text().into_owned(),
-        crate::guide::prompt("/home/me/.config/mindmirror/settings.json"),
-    ];
-    for name in [
-        "linux",
-        "history-empty",
-        "ask-sign-in",
-        "agent-window",
-        "notes",
-    ] {
+    let mut said: Vec<String> = mm_settings::PRESETS
+        .iter()
+        .flat_map(|p| [p.install, p.sign_in])
+        .map(|t| words(t).into_owned())
+        .collect();
+    said.push(crate::guide::text().into_owned());
+    said.push(crate::guide::prompt(
+        "/home/me/.config/mindmirror/settings.json",
+    ));
+    let names = scenes::ALL.iter().map(|(name, _)| *name).filter(|name| {
+        name.starts_with("settings") && !name.starts_with("settings-icloud")
+            || matches!(
+                *name,
+                "linux" | "history-empty" | "ask-sign-in" | "agent-window" | "notes"
+            )
+    });
+    for name in names {
         let mut s = State::default();
         let scene = scenes::ALL.iter().find(|(n, _)| *n == name);
         scene.unwrap_or_else(|| panic!("no scene {name}")).1(&mut s);
