@@ -28,7 +28,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  RUNE_REV: a29d16a1a9afc0e76fe28f85fd63ccce846ae600
+  RUNE_REV: 60692252b953373ac66b1322550544fcb3999d4f
 
 jobs:
   bundle:
