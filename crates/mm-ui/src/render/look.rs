@@ -114,8 +114,8 @@ pub struct FileImages {
     /// time, so this stays small.
     svgs: RefCell<HashMap<SvgKey, SvgSlot>>,
     rasterer: Option<SvgRasterer>,
-    /// Raster SVG drawings on the spot rather than in the background (headless renders and
-    /// tests, where nothing redraws when a drawing arrives).
+    /// Raster SVG drawings and decode image files on the spot rather than in the background
+    /// (headless renders and tests, where nothing redraws when one arrives).
     wait_svgs: std::cell::Cell<bool>,
 }
 
@@ -174,9 +174,9 @@ impl FileImages {
 }
 
 impl FileImages {
-    /// With `true`, SVG drawings raster on the spot instead of in the background, and canvases
-    /// wait for their scripts to load. For headless renders and tests, where nothing redraws
-    /// when a drawing arrives.
+    /// With `true`, SVG drawings raster and image files decode on the spot instead of in the
+    /// background, and canvases wait for their scripts to load. For headless renders and tests,
+    /// where nothing redraws when a drawing or an image arrives.
     pub fn wait_for_svgs(&self, wait: bool) {
         self.wait_svgs.set(wait);
     }
@@ -299,6 +299,10 @@ impl ImageLoader for FileImages {
         let image = loaded
             .entry(path.to_path_buf())
             .or_insert_with(|| self.cache.file(path, 680.0, 2.0));
+        if self.wait_svgs.get() {
+            // A file that can't be read is an error below, as in a window.
+            let _ = image.wait();
+        }
         if image.error().is_some() {
             return None;
         }
@@ -451,5 +455,28 @@ mod svg_tests {
         assert_eq!(svg_key(bare, [400.0, 100.0]).map(|k| k.1), Some(800));
         assert_eq!(svg_aspect(b"<svg viewBox='0 0 0 10'>"), None);
         assert_eq!(svg_aspect(b"not svg"), None);
+    }
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+
+    #[test]
+    fn a_headless_render_has_its_picture_at_once() {
+        let file = std::env::temp_dir().join(format!("mm-ui-look-{}.png", std::process::id()));
+        let png = rune::encode_png_rgba8(1200, 900, &[120; 1200 * 900 * 4]).unwrap();
+        std::fs::write(&file, png).unwrap();
+
+        let images = FileImages::new(Arc::new(|| {}));
+        images.wait_for_svgs(true);
+        assert!(images.pixels(&file).is_some());
+        assert!(images.loaded.borrow()[&file].is_ready());
+
+        std::fs::write(&file, "not a picture").unwrap();
+        let images = FileImages::new(Arc::new(|| {}));
+        images.wait_for_svgs(true);
+        assert!(images.pixels(&file).is_none());
+        let _ = std::fs::remove_file(&file);
     }
 }
