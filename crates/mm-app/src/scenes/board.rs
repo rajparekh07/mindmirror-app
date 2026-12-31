@@ -45,6 +45,21 @@ pub fn boarded(s: &mut State, dark: bool, showing: bool, add: bool) {
     crate::in_memory(s);
     s.dark = Some(dark);
     s.notes = Notes::from_markdown(&[NOTE]);
+    show_whole(
+        s,
+        "Here's the trip as a board. Drag cards as things move along.",
+        BOARD,
+    );
+    let note = s.notes.open_mut();
+    if add {
+        crate::board::edit(&mut note.ui, &mut note.editor, &mm_ui::BoardEdit::UseLayout);
+    }
+    note.ui.whole.showing = showing;
+}
+
+/// Asks from the end of the open note, and answers with `answer` and the whole-note view in
+/// `payload`.
+fn show_whole(s: &mut State, answer: &str, payload: &str) {
     let ed = &mut s.notes.open_mut().editor;
     let end = ed.doc.text.len();
     ed.doc.set_caret(end);
@@ -60,7 +75,7 @@ pub fn boarded(s: &mut State, dark: bool, showing: bool, add: bool) {
     };
     s.asks.receive(FromAgent::Text {
         ask: id.clone(),
-        chunk: "Here's the trip as a board. Drag cards as things move along.".into(),
+        chunk: answer.into(),
     });
     let thread = s
         .asks
@@ -71,7 +86,7 @@ pub fn boarded(s: &mut State, dark: bool, showing: bool, add: bool) {
     let owner = crate::agent_ui::agent_of(thread);
     let agent = s.asks.agent.clone();
     let note = s.notes.open_mut();
-    match mm_ui::parse_text(BOARD, &mm_ui::Limits::V1) {
+    match mm_ui::parse_text(payload, &mm_ui::Limits::V1) {
         Ok(p) => match note.ui.show(&owner, &id, &p) {
             Ok(changes) => {
                 crate::board::shown(&mut note.ui, &mut note.editor, &agent, &changes);
@@ -80,15 +95,43 @@ pub fn boarded(s: &mut State, dark: bool, showing: bool, add: bool) {
         },
         Err(e) => eprintln!("scene board: {e}"),
     }
-    if add {
-        crate::board::edit(&mut note.ui, &mut note.editor, &mm_ui::BoardEdit::UseLayout);
-    }
-    note.ui.whole.showing = showing;
     s.asks.mark_ui(&id);
     s.asks.receive(FromAgent::Done {
         ask: id,
         stop: StopReason::EndTurn,
     });
+}
+
+/// The photos note laid out as a page, as an agent would send it with `ui_show`.
+const PHOTOS: &str = r#"{"version": "1.0", "createSurface": {"surfaceId": "photo-page",
+  "metadata": {"extensions": {"mindmirror": {"slot": "wholeNote"}}},
+  "components": [
+    {"id": "root", "component": "Column", "children": ["title", "photo", "words", "when", "print"]},
+    {"id": "title", "component": "Text", "text": "Lisbon, the first evening"},
+    {"id": "photo", "component": "Image", "url": "Lisbon photos.assets/Sea view.png",
+     "variant": "header"},
+    {"id": "words", "component": "Text", "text": "The view from the hotel, an hour before the ferry came in."},
+    {"id": "when", "component": "Text", "text": "Friday, 7:40 PM", "variant": "caption"},
+    {"id": "print", "component": "CheckBox", "label": "Print this one for the wall", "value": true}
+  ]}}"#;
+
+/// The media note (its picture in the notes folder) shown as a page an agent laid out, at `zoom`.
+pub fn photos(s: &mut State, dark: bool, zoom: f32) {
+    s.dark = Some(dark);
+    super::media::load(s);
+    s.open_disk();
+    let doc = &mut s.notes.open_mut().editor.doc;
+    doc.set_caret(doc.text.len());
+    doc.insert("\nShow the evening as a page");
+    show_whole(s, "Here's the evening as a page.", PHOTOS);
+    s.notes.open_mut().ui.whole.showing = true;
+    super::zoom_to(s, zoom);
+}
+
+/// The board zoomed in: its text and its columns grow.
+pub fn zoomed(s: &mut State, dark: bool) {
+    boarded(s, dark, true, true);
+    super::zoom_to(s, 1.5);
 }
 
 /// The board with a card being added to its second column.

@@ -44,7 +44,9 @@ if [[ "${1:-}" != --in-image ]]; then
     -v "$work:/mindmirror:ro" -v "$out:/out" ${cache[@]+"${cache[@]}"} \
     -w /mindmirror "${MM_LINUX_IMAGE:-rust:bullseye}" scripts/release-linux.sh --in-image
   (cd "$out" && sha256sum "mindmirror-linux-$arch".{deb,tar.gz})
-  echo "release-linux: ok ($out, commit $(git rev-parse HEAD))"
+  image="${MM_LINUX_IMAGE:-rust:bullseye}"
+  built_in="$(docker image inspect --format '{{.Id}}' "$image" 2>/dev/null || echo unknown)"
+  echo "release-linux: ok ($out, commit $(git rev-parse HEAD), built in $image $built_in)"
   exit
 fi
 

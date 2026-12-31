@@ -11,8 +11,9 @@
 //!   answered with "You asked: <the prompt's last text>".
 //! - `MM_FAKE_AGENT_LOG`: a file the agent appends JSON lines to: every message it receives
 //!   (`{"in": ...}`), every MCP call and its result (`{"mcp": ..., "result"|"error": ...}`) and
-//!   every permission answer (`{"permission": ..., "outcome": ...}`). Tests read it to check what
-//!   the app sent.
+//!   every permission answer (`{"permission": ..., "outcome": ...}`), and for each new session the
+//!   skill files in its folder (`{"session": ..., "skills": [...]}`): agents list skills only
+//!   then. Tests read it to check what the app sent.
 //!
 //! The script:
 //!
@@ -107,6 +108,25 @@ const LOG_ENV: &str = "MM_FAKE_AGENT_LOG";
 
 /// How long the agent waits for the app to answer a permission request or a tool call.
 const ANSWER_WAIT: Duration = Duration::from_secs(60);
+
+/// The skills an agent would find in a new session's folder, where agents look for them.
+fn skills_in(params: &Value) -> Vec<String> {
+    let cwd = std::path::Path::new(params["cwd"].as_str().unwrap_or_default());
+    let mut found = Vec::new();
+    for place in [".agents/skills", ".claude/skills"] {
+        for skill in std::fs::read_dir(cwd.join(place))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if skill.path().join("SKILL.md").is_file() {
+                found.push(format!("{place}/{}", skill.file_name().to_string_lossy()));
+            }
+        }
+    }
+    found.sort();
+    found
+}
 
 fn main() {
     let script = match std::env::var_os(SCRIPT_ENV) {
@@ -316,6 +336,7 @@ impl Fake {
                 }
                 self.next_session += 1;
                 let sid = format!("fake-{}", self.next_session);
+                self.log(json!({"session": sid, "skills": skills_in(params)}));
                 let (model, effort) = self.first_model();
                 self.sessions.insert(
                     sid.clone(),

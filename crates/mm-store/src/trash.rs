@@ -542,6 +542,8 @@ impl Store {
             }
             move_all(&moves)?;
             if self.registry.notes.remove(&j.id).is_some() {
+                // As in `delete`: it comes back from the trash unpinned.
+                self.registry.pinned.retain(|p| *p != j.id);
                 self.save_registry()?;
             }
         }

@@ -5,19 +5,19 @@ members = ["crates/*"]
 [workspace.package]
 edition = "2024"
 license = "MIT"
-version = "0.0.2"
+version = "0.0.3"
 publish = false
 
 [workspace.dependencies]
 # Rune is pre-release: pin one revision of its dev branch. Bump all pins with `rune pins sync`.
 # Rune needs no [patch.crates-io] entries (its README, as of this revision).
-rune = { git = "https://github.com/anomalyco/rune", rev = "a29d16a1a9afc0e76fe28f85fd63ccce846ae600" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f" }
 # Rune's own crates at the same revision, for the PDF export (mm-app only): its font reader and
 # shaper, its system font lookup, and its zlib; and its text splitting, for one emoji at a time.
-rune-font = { git = "https://github.com/anomalyco/rune", rev = "a29d16a1a9afc0e76fe28f85fd63ccce846ae600", default-features = false, features = ["aat"] }
-rune-text-fonts = { git = "https://github.com/anomalyco/rune", rev = "a29d16a1a9afc0e76fe28f85fd63ccce846ae600", default-features = false }
-rune-unicode = { git = "https://github.com/anomalyco/rune", rev = "a29d16a1a9afc0e76fe28f85fd63ccce846ae600" }
-rune-deflate = { git = "https://github.com/anomalyco/rune", rev = "a29d16a1a9afc0e76fe28f85fd63ccce846ae600" }
+rune-font = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f", default-features = false, features = ["aat"] }
+rune-text-fonts = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f", default-features = false }
+rune-unicode = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f" }
+rune-deflate = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f" }
 
 mm-acp = { path = "crates/mm-acp" }
 mm-ui = { path = "crates/mm-ui" }

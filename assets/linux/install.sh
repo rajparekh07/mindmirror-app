@@ -12,12 +12,14 @@ bin="$HOME/.local/bin"
 app="$data/mindmirror/app"
 id=co.parekhs.mindmirror
 
+# Tells the desktop to look at the icons again. A cache is only brought up to date, never made: the
+# desktop would trust a new one over icons that other apps add later.
 refresh() {
-  if command -v update-desktop-database >/dev/null 2>&1; then
-    update-desktop-database -q "$data/applications" || true
-  fi
-  if command -v gtk-update-icon-cache >/dev/null 2>&1; then
-    gtk-update-icon-cache -q -t "$data/icons/hicolor" 2>/dev/null || true
+  icons="$data/icons/hicolor"
+  [ -d "$icons" ] || return 0
+  touch "$icons"
+  if [ -e "$icons/icon-theme.cache" ] && command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -f -t "$icons" 2>/dev/null || true
   fi
 }
 
@@ -61,10 +63,12 @@ rm -rf "$app"
 mv "$new" "$app"
 ln -sfn "$app/bin/mindmirror" "$bin/mindmirror"
 
-# The menu entry names the program in full: ~/.local/bin isn't on every desktop's PATH.
+# The menu entry names the program in full: ~/.local/bin isn't on every desktop's PATH. Characters
+# that mean something in a menu entry are escaped, in case the home folder's name has one.
+run="$(printf '%s' "$app/bin/mindmirror" | sed 's/[\\"`$]/\\&/g; s/\\/\\\\/g; s/%/%%/g')"
 {
   grep -v '^Exec=' "$app/share/applications/$id.desktop"
-  printf 'Exec="%s"\n' "$app/bin/mindmirror"
+  printf 'Exec="%s"\n' "$run"
 } >"$data/applications/$id.desktop"
 for icon in "$app"/share/icons/hicolor/*/apps/"$id.png"; do
   size="$(basename "$(dirname "$(dirname "$icon")")")"

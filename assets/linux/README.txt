@@ -15,7 +15,7 @@ Most desktops have the rest of what it uses. If the window doesn't open, install
 
   Fedora:    sudo dnf install libxkbcommon-x11 mesa-vulkan-drivers xdg-desktop-portal
   Arch:      sudo pacman -S libxkbcommon-x11 vulkan-icd-loader xdg-desktop-portal
-  openSUSE:  sudo zypper install libxkbcommon-x11-0 Mesa-vulkan-drivers xdg-desktop-portal
+  openSUSE:  sudo zypper install libxkbcommon-x11-0 libvulkan1 xdg-desktop-portal
   Debian and Ubuntu: use the .deb instead, which brings them along.
 
 Notes go in ~/mindmirror. Claude Code, Codex and Grok Build need Node.js.

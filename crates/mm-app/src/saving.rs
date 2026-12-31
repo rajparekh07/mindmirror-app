@@ -85,7 +85,7 @@ impl State {
                 }
                 self.fit_view();
                 // Notes typed earlier while no folder could open come in now.
-                self.recover_unsaved();
+                let recovered = self.recover_unsaved();
                 if std::mem::take(&mut self.first_launch) && new_folder {
                     self.focus_note = self.add_guide(&problems);
                 }
@@ -96,14 +96,15 @@ impl State {
                     for p in &problems {
                         eprintln!("mindmirror: can't read {p}");
                     }
-                    self.say(
-                        format!(
-                            "{n} {} in the folder couldn't be read, so {} left out.",
-                            if n == 1 { "note" } else { "notes" },
-                            if n == 1 { "it's" } else { "they're" }
-                        ),
-                        false,
+                    let mut msg = format!(
+                        "{n} {} in the folder couldn't be read, so {} left out.",
+                        if n == 1 { "note" } else { "notes" },
+                        if n == 1 { "it's" } else { "they're" }
                     );
+                    if let Some(also) = recovered {
+                        msg = format!("{msg} {also}");
+                    }
+                    self.say(msg, false);
                 }
             }
             Err(mm_store::Error::NotDownloaded(_)) => {
