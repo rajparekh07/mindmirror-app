@@ -53,12 +53,12 @@ runs the **Mac app** workflow, which makes the same kind of unsigned build and k
 
 ## Install on Linux (beta)
 
-The Linux version is a beta. It has only been tried on computers without a screen: installed on Ubuntu
-20.04, 22.04 and 24.04, and opened on Fedora, Arch and openSUSE with another system's libraries.
-Nobody has tried it yet with a real graphics card, a touchpad, typing that needs an input method
-(Hindi, Chinese, Japanese) or an agent that's signed in. If something doesn't work, please
-[open an issue](https://github.com/rajparekhinc/mindmirror-app/issues) and say which distribution and
-desktop you use.
+The Linux version is a beta. It has only been tried on computers without a screen: installed on
+Ubuntu 20.04, 22.04 and 24.04, and opened on Fedora, Arch and openSUSE with another system's
+libraries. Nobody has tried it yet with a real graphics card, a touchpad, typing that needs an input
+method (Hindi, Chinese, Japanese) or an agent that's signed in. If something doesn't work, please
+[open an issue](https://github.com/rajparekhinc/mindmirror-app/issues) and say which distribution
+and desktop you use.
 
 Take one of these from the
 [latest release](https://github.com/rajparekhinc/mindmirror-app/releases/latest):
