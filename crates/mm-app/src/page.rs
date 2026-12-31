@@ -7,7 +7,7 @@ use crate::ask::block;
 use crate::asking::{answer_settings, keep_answer};
 use crate::editor::{BODY, Look, markdown};
 use crate::faces::Face;
-use crate::keys::{ask_keys, history_keys};
+use crate::keys::{agent_window_key, ask_keys, history_keys};
 use crate::mention_app::{note_caret_drawn, pick_mention, picker_rows};
 use crate::saving::{attachments_of, note_dir};
 use crate::shell::Chrome;
@@ -540,7 +540,8 @@ fn window(s: &State, cx: &mut Cx<State>, dark: bool, chrome: &Chrome) -> El {
         search: None,
         update: updates_line(s, chrome, updates::Place::Bottom, !s.sidebar),
     };
-    let mut win = shell::window(chrome, list, bar, page, margin, toggle, &ACTIONS);
+    let mut win = shell::window(chrome, list, bar, page, margin, toggle, &ACTIONS)
+        .on_key_preview(agent_window_key);
     // The agent window hangs from where it was opened, over everything.
     let system = agent_window::System {
         reduced_transparency: cx.system_reduced_transparency(),

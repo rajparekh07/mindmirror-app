@@ -65,7 +65,8 @@ prompt, the first text in the answer and the end. To time a real agent's own sta
 outside the app: `cargo run -p mm-acp --example acp_timing -- npx -y <adapter>`. The app starts the
 default agent when the window opens and keeps one session open ahead of the next new question
 (`Asks::warm`), and loads the open note's earlier session before its first ask of the run
-(`State::warm_resume`); the end-to-end test `timing_of_asks` (ignored) compares that with `WARM=0`.
+(`State::warm_resume`). An agent other than the default starts when the agent window opens for it
+(`Asks::warm_named`). The end-to-end test `timing_of_asks` (ignored) compares that with `WARM=0`.
 
 ## Where things go
 

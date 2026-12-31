@@ -196,6 +196,10 @@ impl Asks {
         }
         let spare = match (first, &agent, resuming) {
             (true, None, false) => self.spare.take(),
+            (true, Some((id, _)), _) => self
+                .spare_named
+                .take_if(|(agent, _)| agent == id)
+                .map(|(_, t)| t),
             _ => None,
         };
         let thread = thread.or(loaded_ahead).or(spare).unwrap_or_else(|| {
@@ -209,7 +213,8 @@ impl Asks {
             if let Some(mcp) = &mut self.mcp {
                 mcp.move_to(thread, &self.note);
             }
-            self.rewarm = true;
+            // The default agent's was taken: open the next.
+            self.rewarm |= agent.is_none();
         }
         self.thread_notes
             .entry(thread)
@@ -423,6 +428,59 @@ impl Asks {
         }
         self.send(ToAgent::Warm { thread });
         self.spare = Some(thread);
+    }
+
+    /// The agent window opened for `agent` and the user is typing: start that agent and open the
+    /// session its next new thread takes, so Send doesn't wait for either. The default agent has
+    /// its own ([`Asks::warm_up`]). One agent at a time: another's unused session is closed.
+    pub fn warm_named(&mut self, agent: &str) {
+        if !self.warm
+            || agent == self.running_default()
+            || self.spare_named.as_ref().is_some_and(|(a, _)| a == agent)
+        {
+            return;
+        }
+        self.release_named_spare();
+        let thread = self.next_thread;
+        self.next_thread += 1;
+        self.thread_agent.insert(thread, agent.to_owned());
+        // No note until the ask takes it, like the default agent's.
+        self.thread_notes.insert(thread, String::new());
+        self.set_up(thread);
+        if self.mcp.is_some() && !self.set_up.contains(&thread) {
+            self.forget_spare(thread);
+            return;
+        }
+        self.send(ToAgent::Warm { thread });
+        self.spare_named = Some((agent.to_owned(), thread));
+    }
+
+    /// Closes the session [`Asks::warm_named`] opened that no ask took. An agent started only for
+    /// it ends too.
+    pub(super) fn release_named_spare(&mut self) {
+        let Some((agent, thread)) = self.spare_named.take() else {
+            return;
+        };
+        let asked = self
+            .answers
+            .values()
+            .any(|a| self.thread_agent.get(&a.thread) == Some(&agent));
+        if asked {
+            self.send(ToAgent::Release { thread });
+        } else {
+            self.named_links.remove(&agent);
+        }
+        self.forget_spare(thread);
+    }
+
+    /// Drops what the app keeps for `thread`, opened ahead and never asked in.
+    fn forget_spare(&mut self, thread: ThreadId) {
+        self.thread_agent.remove(&thread);
+        self.thread_notes.remove(&thread);
+        self.set_up.remove(&thread);
+        if let Some(mcp) = &mut self.mcp {
+            mcp.forget(thread);
+        }
     }
 
     /// Before `thread`'s first ask reaches the link: how to open its session, with
