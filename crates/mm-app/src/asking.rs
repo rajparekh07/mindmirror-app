@@ -10,7 +10,7 @@ use crate::ask::Asks;
 use crate::history::sync::at_once;
 use crate::history::view::HistoryView;
 use crate::mention_app::look_up;
-use crate::notes::{NoteId, Notes};
+use crate::notes::{Note, NoteId, Notes};
 use crate::state::{Disk, HISTORY_RETRY, State, WARM_RESUME_AFTER};
 use crate::{agent_ui, agent_window, ask, board, history, proposal};
 
@@ -258,6 +258,31 @@ impl State {
                 true,
             );
         }
+    }
+
+    /// Note `id` has history that isn't on disk yet and has to get there. A new note nobody wrote
+    /// in has no file to keep a history beside, so what waits for it (how its asks are to be
+    /// answered) holds nothing up.
+    pub(super) fn history_waits(&self, id: NoteId) -> bool {
+        let blank = |n: &Note| {
+            n.file.is_none()
+                && n.markdown().trim().is_empty()
+                && n.editor.doc.text.trim().is_empty()
+        };
+        !self.history.pending(id).is_empty() && !self.notes.iter().any(|n| n.id == id && blank(n))
+    }
+
+    /// Lets go of every note, for another notes folder. Its notes' ids start over, so what's kept
+    /// by id and won't be written goes too.
+    pub(super) fn let_go_of_notes(&mut self) {
+        let ids: Vec<NoteId> = self.notes.iter().map(|n| n.id).collect();
+        for id in ids {
+            if !self.history_waits(id) {
+                self.history.unwritten.remove(&id);
+            }
+        }
+        self.answer_styles.clear();
+        self.notes = Notes::default();
     }
 
     /// Reads the open note's history into the History view.

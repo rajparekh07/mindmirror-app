@@ -170,7 +170,7 @@ impl State {
             return false;
         }
         self.record_history(now);
-        if !self.history.pending(id).is_empty() {
+        if self.history_waits(id) {
             self.say(
                 format!(
                     "Couldn't delete “{title}”: its history isn't saved yet, so it stays here for now."
@@ -190,7 +190,7 @@ impl State {
             " Its answers that were still coming in were stopped."
         };
         self.record_history(now);
-        if !self.history.pending(id).is_empty() {
+        if self.history_waits(id) {
             self.say(
                 format!(
                     "Couldn't delete “{title}”: its history isn't saved yet, so it stays here for now.{also}"

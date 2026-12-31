@@ -65,7 +65,7 @@ impl State {
         self.history_retry = None;
         self.record_history(now);
         self.history_syncs.finish();
-        let history_waits = self.history.unwritten.values().any(|e| !e.is_empty());
+        let history_waits = self.notes.iter().any(|n| self.history_waits(n.id));
         // Notes added on disk since the folder opened show in the list and are copied too.
         if let Err(e) = self.pick_up_notes() {
             self.prefs.icloud_note = Some(format!("Couldn't read the notes folder: {e}."));
@@ -97,7 +97,7 @@ impl State {
             Disk::Off => match self.write_window_notes(&target) {
                 // Written: the window can let go of them, so the switch doesn't write them again.
                 Ok(report) if report.failed.is_empty() => {
-                    self.notes = crate::notes::Notes::default();
+                    self.let_go_of_notes();
                     report
                 }
                 Ok(report) => report,

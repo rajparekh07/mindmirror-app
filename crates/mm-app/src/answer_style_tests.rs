@@ -11,6 +11,7 @@ use super::*;
 use crate::ask::{FromAgent, LINE_LEAD, NullLink, ToAgent};
 use crate::mention::{Roster, RosterAgent};
 use crate::notes::Notes;
+use crate::state::Disk;
 use crate::test_support::{self, Rec, Sent, app_window, texts};
 
 /// `md` open and focused, the caret at its end; Claude Code as the agent.
@@ -346,4 +347,103 @@ fn a_card_to_change_ignores_text_only() {
     };
     assert!(!text_only(true));
     assert!(text_only(false));
+}
+
+/// A window on the notes folder `dir`, which has one note, with a new empty one open and a
+/// choice made in it.
+fn chosen_in_an_empty_note(dir: &std::path::Path) -> State {
+    std::fs::write(dir.join("Groceries.md"), "Groceries\n").unwrap();
+    let mut s = State {
+        disk: Disk::Closed {
+            root: dir.to_owned(),
+            named: true,
+        },
+        ..State::default()
+    };
+    s.prefs.root = Some(dir.to_owned());
+    s.prefs.manages_folder = true;
+    assert!(s.open_disk());
+    s.new_note();
+    s.set_answer_style(AnswerStyle::Text);
+    s
+}
+
+fn titles(s: &State) -> Vec<String> {
+    s.notes.iter().map(|n| n.title()).collect()
+}
+
+#[test]
+fn an_empty_note_with_a_choice_is_deleted_like_any_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = chosen_in_an_empty_note(dir.path());
+    let id = s.notes.open_id();
+    assert!(!s.history_waits(id));
+    assert!(s.delete_note(id), "{:?}", s.status.map(|st| st.text));
+    assert_eq!(titles(&s), ["Groceries"]);
+}
+
+#[test]
+fn a_choice_in_an_empty_note_holds_up_no_other_folder_and_stays_behind() {
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    std::fs::write(b.path().join("Work.md"), "Work\n").unwrap();
+    let mut s = chosen_in_an_empty_note(a.path());
+    s.set_notes_folder(Some(b.path().to_owned()));
+    assert!(s.open_disk(), "the folder changed");
+    assert_eq!(titles(&s), ["Work"]);
+    // The new folder's notes start with ids the old ones had.
+    assert!(s.answer_styles.is_empty());
+    assert!(s.history.unwritten.values().all(Vec::is_empty));
+}
+
+#[test]
+fn a_choice_in_an_empty_note_holds_up_no_sync_with_icloud() {
+    let (home, local) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let drive = mm_icloud::drive_folder(home.path());
+    std::fs::create_dir_all(&drive).unwrap();
+    let mut s = chosen_in_an_empty_note(local.path());
+    s.prefs.home = Some(home.path().to_owned());
+    s.prefs.icloud = mm_icloud::Status::Ready(drive.clone());
+    s.sync_with_icloud();
+    let target = mm_icloud::notes_folder(&drive);
+    assert_eq!(
+        s.prefs.root.as_deref(),
+        Some(target.as_path()),
+        "{:?}",
+        s.prefs.icloud_note
+    );
+    assert!(target.join("Groceries.md").is_file());
+    assert!(s.answer_styles.is_empty());
+}
+
+#[test]
+fn a_choice_is_written_once_the_note_has_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = chosen_in_an_empty_note(dir.path());
+    let id = s.notes.open_id();
+    s.notes.open_mut().editor.doc.insert("What should I pack?");
+    assert!(s.history_waits(id), "it has something to be kept beside");
+    let now = std::time::Instant::now();
+    s.sync(now);
+    s.save(now, true);
+    s.record_history(now);
+    assert!(s.history.pending(id).is_empty(), "written");
+
+    let mut again = State {
+        asks: Asks::new(Box::new(|_| Box::new(NullLink))),
+        disk: Disk::Closed {
+            root: dir.path().to_owned(),
+            named: true,
+        },
+        ..State::default()
+    };
+    assert!(again.open_disk());
+    let note = again
+        .notes
+        .iter()
+        .find(|n| n.title().starts_with("What"))
+        .map(|n| n.id)
+        .expect("saved");
+    again.notes.select(note);
+    assert!(again.asks.answers.is_empty() && again.ask());
+    assert_eq!(again.answer_style(), AnswerStyle::Text, "read back to ask");
 }
