@@ -103,7 +103,9 @@ pub(super) fn note(s: &State, look: &Look, text_w: f32) -> (El, Vec<El>) {
     show_faces(s, look, &mut shown);
     let chips = shown.clone();
     let hidden = s.asks.hidden_prompts(ed);
-    s.asks.hidden_drawn.replace(hidden.clone());
+    s.asks
+        .hidden_drawn
+        .replace(hidden.iter().map(|(id, _)| id.clone()).collect());
     let mut field = editor::page(ed, look, &dim, &shown, editor_of, attachments_of)
         .pill_style(move |id| {
             if ask::is_answer(id) {
@@ -122,11 +124,17 @@ pub(super) fn note(s: &State, look: &Look, text_w: f32) -> (El, Vec<El>) {
                 chips.pill_style(id, secondary)
             }
         })
+        // No edit here takes a prompt that's out of sight ([`crate::ask::guard`]).
+        .on_edit(|s: &mut State| {
+            let (asks, ed) = asks_of(s);
+            asks.before_edit(ed);
+            &mut ed.doc
+        })
         // An answered prompt is out of sight: its answer stands in its place.
         .conceal(
             editor::table_view::marks(&ed.doc)
                 .into_iter()
-                .chain(hidden.iter().cloned()),
+                .chain(hidden.into_iter().map(|(_, r)| r)),
         )
         .field_menu(note_menu, pick_note_menu);
     if s.find.open {

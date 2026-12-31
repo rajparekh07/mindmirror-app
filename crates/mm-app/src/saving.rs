@@ -135,6 +135,7 @@ impl State {
 
     /// Notes an edit to the open note, if there was one.
     pub(super) fn sync(&mut self, now: Instant) -> bool {
+        self.asks.after_edit(&mut self.notes.open_mut().editor);
         let id = self.notes.open_id();
         self.sync_note(id, now)
     }

@@ -619,6 +619,9 @@ fn setup(s: &mut State, wake: Waker) {
 /// Every frame: answers coming in, images decoded in the background, cards and presses, then
 /// notes to save.
 fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
+    let ed = &mut s.notes.open_mut().editor;
+    let taken_back = s.asks.after_edit(ed);
+    s.asks.hide_left_prompts(ed);
     refresh_files(s, Instant::now());
     let answers = s.asks.poll();
     let answers = auto_keep(s) || answers;
@@ -635,6 +638,7 @@ fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
     let found = poll_find(s, tx);
     let updates = s.poll_updates(Instant::now(), tx);
     updates
+        || taken_back
         || answers
         || offered
         || images

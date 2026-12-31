@@ -51,6 +51,7 @@ mod agents;
 mod asking;
 pub mod block;
 mod grants;
+mod guard;
 mod launch;
 mod line;
 pub mod link;
@@ -603,8 +604,11 @@ pub struct Asks {
     /// Answers discarded since the app last looked: their cards' undo records go
     /// ([`crate::agent_ui::NoteUi::forget_inserted`]).
     pub discarded: Vec<AskId>,
-    /// The prompts of the open note hidden in the last frame drawn ([`Asks::hidden_prompts`]).
-    pub hidden_drawn: std::cell::RefCell<Vec<std::ops::Range<usize>>>,
+    /// The answers whose prompts were hidden in the last frame drawn ([`Asks::hidden_prompts`]).
+    pub hidden_drawn: std::cell::RefCell<Vec<AskId>>,
+    /// The open note before the edit being made, while a prompt is hidden ([`guard`]).
+    before: Option<guard::Before>,
+    shown: guard::Shown,
     /// Turns from presses on a card, waiting for their thread: answer and prompt, oldest first.
     /// With the card the turn is about, when the user picked one.
     actions: std::collections::VecDeque<Action>,
@@ -818,6 +822,8 @@ impl Asks {
             skill_folder: None,
             discarded: Vec::new(),
             hidden_drawn: Default::default(),
+            before: None,
+            shown: Vec::new(),
             actions: Default::default(),
             restart: None,
             default_agent: crate::mention::CLAUDE_CODE_ID.into(),

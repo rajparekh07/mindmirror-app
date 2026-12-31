@@ -4,7 +4,6 @@
 use std::ops::Range;
 
 use mm_acp::PromptBlock;
-use rune::{Key, KeyEvent};
 
 use super::agents::short_name;
 use super::{AskId, Asks, Lookup, Mention, ThreadId, UNKNOWN_AGENT, is_answer};
@@ -240,58 +239,21 @@ impl Asks {
         (ed.doc.text[start..r.start] == *asked).then_some(start..r.start)
     }
 
-    /// The prompts out of sight: those whose answer is there in their place. One the caret or the
-    /// selection is at shows, so nobody edits or deletes text they can't see.
-    pub fn hidden_prompts(&self, ed: &Editor) -> Vec<Range<usize>> {
-        let (a, b) = (
-            ed.doc.anchor.min(ed.doc.focus),
-            ed.doc.anchor.max(ed.doc.focus),
-        );
+    /// The prompts out of sight, by their answers: those whose answer is there in their place. One
+    /// a caret or a selection is at shows, so nobody edits or deletes text they can't see, and so
+    /// does one an edit would have taken unseen ([`Asks::after_edit`]).
+    pub fn hidden_prompts(&self, ed: &Editor) -> Vec<(AskId, Range<usize>)> {
+        let carets = ed.doc.carets();
+        let at = |r: &Range<usize>| {
+            carets
+                .iter()
+                .any(|c| c.anchor.max(c.focus) >= r.start && c.anchor.min(c.focus) <= r.end)
+        };
         self.anchors(ed)
             .filter(|(_, id)| self.answers.get(*id).is_some_and(|a| a.answered))
-            .filter_map(|(_, id)| self.prompt_range(id, ed))
-            .filter(|r| r.start < r.end && (b < r.start || a > r.end))
+            .filter_map(|(_, id)| Some((id.to_owned(), self.prompt_range(id, ed)?)))
+            .filter(|(id, r)| r.start < r.end && !at(r) && !self.shown_since_edit(id, r.start, ed))
             .collect()
-    }
-
-    /// A key that deletes, before the note takes it: Rune deletes text it hides as one piece, so
-    /// a prompt in `drawn` (those hidden in the last frame) could go without anyone seeing it.
-    /// True when the key was taken: at the prompt itself nothing is deleted, as the caret there
-    /// makes it show, and a key that deletes more than a letter takes only what's visible beside
-    /// it, the answer's mark or the line break.
-    pub fn delete_beside_hidden(drawn: &[Range<usize>], ed: &mut Editor, ev: &KeyEvent) -> bool {
-        let back = match ev.key {
-            Key::Backspace => true,
-            Key::Delete => false,
-            _ => return false,
-        };
-        let at = ed.doc.focus;
-        if ed.doc.anchor != at {
-            return false;
-        }
-        if drawn.iter().any(|h| h.start <= at && at <= h.end) {
-            return true;
-        }
-        let m = ev.mods;
-        if !(m.cmd || m.alt || m.ctrl) {
-            return false;
-        }
-        let beside = drawn.iter().find_map(|h| {
-            if back {
-                let mark = ed.doc.pills().find(|(r, _)| r.start == h.end)?.0;
-                (mark.end == at).then_some(mark)
-            } else {
-                (at + 1 == h.start).then_some(at..h.start)
-            }
-        });
-        let Some(r) = beside else { return false };
-        ed.doc.break_history_group();
-        ed.doc.undo_group(|d| {
-            d.set_selection(r.start, r.end);
-            d.insert("");
-        });
-        ed.doc.break_history_group();
-        true
     }
 
     /// Ranges to dim: each answered ask line, up to its anchor.

@@ -10,7 +10,7 @@ fn hidden(rt: &Runtime<State>) -> Vec<String> {
         .asks
         .hidden_prompts(ed)
         .into_iter()
-        .map(|r| ed.doc.text[r].to_owned())
+        .map(|(_, r)| ed.doc.text[r].to_owned())
         .collect()
 }
 
@@ -296,30 +296,139 @@ fn a_key_never_deletes_a_prompt_out_of_sight() {
     assert_eq!(hidden(&rt), ["What should I pack?"]);
 }
 
-#[test]
-fn deleting_beside_a_hidden_prompt_takes_only_what_shows() {
-    let mods = |alt, cmd| Mods {
+fn typ(rt: &mut Runtime<State>, text: &str) {
+    if !text.is_empty() {
+        key(rt, Key::Text(text.into()), Mods::default());
+    }
+    settle(rt);
+}
+
+/// ⌘, ⌥ or neither.
+fn with(alt: bool, cmd: bool) -> Mods {
+    Mods {
         alt,
         cmd,
         ..Mods::default()
-    };
-    for m in [mods(false, false), mods(true, false), mods(false, true)] {
-        // After the mark: the mark goes, and with it the answer, so the prompt shows.
-        let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
-        key(&mut rt, Key::Backspace, m);
-        assert_eq!(md(&rt), TRIP, "{m:?}");
-        assert!(rt.find("answer:1/block").is_none(), "{m:?}");
-        undo(&mut rt);
-        assert!(rt.find("answer:1/block").is_some(), "{m:?}");
-
-        // At the end of the line above: the line break goes.
-        let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
-        caret_to(&mut rt, "Trip".len());
-        assert_eq!(hidden(&rt), ["What should I pack?"]);
-        key(&mut rt, Key::Delete, m);
-        assert_eq!(md(&rt), "TripWhat should I **pack**?\nAfter\n", "{m:?}");
-        assert!(hidden(&rt).is_empty(), "{m:?}");
     }
+}
+
+#[test]
+fn deleting_beside_a_hidden_prompt_shows_it_before_taking_it() {
+    let (word, line) = (with(true, false), with(false, true));
+    // After the mark: the mark goes, and with it the answer, so the prompt shows.
+    let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
+    key(&mut rt, Key::Backspace, Mods::default());
+    assert_eq!(md(&rt), TRIP);
+    assert!(rt.find("answer:1/block").is_none());
+    undo(&mut rt);
+    assert!(rt.find("answer:1/block").is_some());
+    // At the end of the line above: the line break goes.
+    let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
+    caret_to(&mut rt, "Trip".len());
+    assert_eq!(hidden(&rt), ["What should I pack?"]);
+    key(&mut rt, Key::Delete, Mods::default());
+    assert_eq!(md(&rt), "TripWhat should I **pack**?\nAfter\n");
+
+    // Whatever would take the prompt too shows it instead, and takes it the next time.
+    let above = "Trip".len();
+    for (k, m, at) in [
+        (Key::Backspace, word, None),
+        (Key::Backspace, line, None),
+        (Key::Delete, word, Some(above)),
+    ] {
+        let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
+        if let Some(at) = at {
+            caret_to(&mut rt, at);
+        }
+        assert_eq!(hidden(&rt), ["What should I pack?"]);
+        key(&mut rt, k.clone(), m);
+        assert_eq!(md(&rt), TRIP, "{k:?} {m:?}");
+        if rt.find("answer:1/block").is_some() {
+            assert!(hidden(&rt).is_empty(), "{k:?} {m:?}: it shows");
+        }
+    }
+}
+
+#[test]
+fn deleting_the_line_after_the_mark_shows_the_prompt_first() {
+    let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
+    typ(&mut rt, " and more");
+    let typed = md(&rt);
+    assert_eq!(hidden(&rt), ["What should I pack?"]);
+    let line = with(false, true);
+    key(&mut rt, Key::Backspace, line);
+    assert_eq!(md(&rt), typed, "nothing goes");
+    assert!(rt.find("answer:1/block").is_some());
+    assert!(hidden(&rt).is_empty(), "the prompt shows");
+    // It stays there while the caret is on its line, and Undo still has what was typed.
+    typ(&mut rt, "!");
+    assert!(hidden(&rt).is_empty());
+    undo(&mut rt);
+    // Now the line is all there to see, so the key takes it.
+    key(&mut rt, Key::Backspace, line);
+    assert_eq!(md(&rt), "Trip\n\nAfter\n");
+    undo(&mut rt);
+    assert!(md(&rt).contains("What should I **pack**?"));
+
+    // Left alone, it goes out of sight again.
+    let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
+    typ(&mut rt, " and more");
+    key(&mut rt, Key::Backspace, line);
+    caret_to(&mut rt, 1);
+    test_support::polled_frames(&mut rt);
+    assert_eq!(hidden(&rt), ["What should I pack?"]);
+    let end = mark_of(&rt) + MARK.len();
+    caret_to(&mut rt, end);
+    assert_eq!(hidden(&rt), ["What should I pack?"]);
+}
+
+#[test]
+fn several_carets_never_take_a_hidden_prompt() {
+    for (m, typed) in [
+        (Mods::default(), ""),
+        (with(true, false), "x"),
+        (with(false, true), " more"),
+    ] {
+        for main_is_there in [true, false] {
+            let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
+            typ(&mut rt, typed);
+            let note = md(&rt);
+            // A plain Backspace right after the hidden text; the others after the mark.
+            let there = if m == Mods::default() {
+                mark_of(&rt)
+            } else {
+                mark_of(&rt) + MARK.len() + typed.len()
+            };
+            let doc = &mut rt.state.notes.open_mut().editor.doc;
+            let after = doc.text.find("After").expect("the last line") + 3;
+            let (one, two) = if main_is_there {
+                (there, after)
+            } else {
+                (after, there)
+            };
+            doc.set_caret(one);
+            assert!(doc.add_caret(two));
+            key(&mut rt, Key::Backspace, m);
+            assert_eq!(md(&rt), note, "{m:?} {main_is_there}: nothing goes");
+            assert!(hidden(&rt).is_empty(), "{m:?} {main_is_there}: it shows");
+            assert!(rt.state.notes.open().editor.doc.has_extra_carets());
+        }
+    }
+}
+
+#[test]
+fn an_edit_that_leaves_a_hidden_prompt_alone_goes_through() {
+    let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
+    let doc = &mut rt.state.notes.open_mut().editor.doc;
+    let after = doc.text.find("After").expect("the last line") + 5;
+    doc.set_caret(4);
+    assert!(doc.add_caret(after));
+    settle(&mut rt);
+    typ(&mut rt, "s");
+    assert_eq!(md(&rt), "Trips\nWhat should I **pack**?\nAfters\n");
+    key(&mut rt, Key::Backspace, with(false, true));
+    assert_eq!(md(&rt), "\nWhat should I **pack**?\n\n");
+    assert_eq!(hidden(&rt), ["What should I pack?"]);
 }
 
 #[test]

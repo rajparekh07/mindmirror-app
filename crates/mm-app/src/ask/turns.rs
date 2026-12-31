@@ -440,6 +440,7 @@ impl Asks {
     /// prompt with it when the answer takes its place ([`Asks::prompt_range`]): what was written
     /// moves up to its line, unless there's more text on it. One undoable edit.
     fn place(&mut self, id: &str, ed: &mut Editor, cards: &[String], finish: bool) -> bool {
+        self.not_the_person();
         let Some(a) = self.answers.get(id) else {
             return false;
         };
@@ -540,6 +541,7 @@ impl Asks {
     /// and a card the agent changed goes back to what it was when the user asked. A running turn
     /// stops. When the agent changed the note as asked, the prompt goes too: it did its work.
     pub fn discard(&mut self, id: &str, ed: &mut Editor) -> bool {
+        self.not_the_person();
         let Some(r) = ed.doc.pills().find(|(_, p)| *p == id).map(|(r, _)| r) else {
             return false;
         };
