@@ -60,7 +60,7 @@ The script stops if the app needs a newer glibc, links a library that not every 
 or has a folder of the building computer in it. Neither file is signed.
 
 The Linux version is a beta: say so in the release notes, with what hasn't been tried (see
-[README.md](README.md#install-on-linux-beta)), until people have used it on real desktops.
+[README.md](README.md#linux)), until people have used it on real desktops.
 
 When you can, install them on a desktop too, the `.deb` on Ubuntu and the archive on Fedora: open
 mindmirror from the apps menu, write a note, ask an agent, open the menu button's Licences, quit

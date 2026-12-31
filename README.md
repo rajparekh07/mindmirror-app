@@ -6,7 +6,7 @@ connect over ACP (Agent Client Protocol); the UI they build is a subset of A2UI,
 
 Shift+Cmd+Return opens a small window to ask from anywhere in the app.
 
-mindmirror runs on Macs with Apple silicon, and on Linux (x86_64) as a beta. Its checks run on Linux
+mindmirror runs on Macs with Apple silicon. A [Linux version](#linux) is coming. The checks run on Linux
 without a display.
 
 ## Build and run
@@ -53,31 +53,14 @@ To build the app on your Mac: `scripts/bundle-mac.sh` (needs the `rune` CLI abov
 runs the **Mac app** workflow, which makes the same kind of unsigned build and keeps it for 14 days.
 [RELEASING.md](RELEASING.md) is how maintainers make the signed download.
 
-## Install on Linux (beta)
+## Linux
 
-The Linux version is a beta. It has only been tried on computers without a screen: installed on
-Ubuntu 20.04, 22.04 and 24.04, and opened on Fedora, Arch and openSUSE with another system's
-libraries. Nobody has tried it yet with a real graphics card, a touchpad, typing that needs an input
-method (Hindi, Chinese, Japanese) or an agent that's signed in. If something doesn't work, please
-[open an issue](https://github.com/rajparekhinc/mindmirror-app/issues) and say which distribution
-and desktop you use.
+A Linux version is coming. There's no download yet.
 
-Take one of these from the
-[latest release](https://github.com/rajparekhinc/mindmirror-app/releases/latest):
-
-- **Ubuntu, Debian, Mint, Pop!_OS**: `mindmirror-linux-x86_64.deb`. Open it to install it, or run
-  `sudo apt install ./mindmirror-linux-x86_64.deb`.
-- **Fedora, Arch, openSUSE and the rest**: `mindmirror-linux-x86_64.tar.gz`. Unpack it and run
-  `./install.sh` in it, which adds mindmirror to your apps menu, for you only. `README.txt` in it
-  lists the packages it needs.
-
-You need a 64-bit Intel or AMD computer and a distribution from 2020 or later (glibc 2.31: Ubuntu
-20.04, Debian 11, Fedora 32). It works in Wayland and X11 sessions. What a Mac has in its menu bar
-(Settings, Licences, zoom, Quit) is in the menu button at the top right, and Ctrl stands in for ⌘.
-iCloud sync is only on a Mac, and so is updating from inside the app: on Linux, install the new
-download over the old one.
-
-`scripts/release-linux.sh` builds both files. It needs Docker.
+To try it early, build it yourself: `scripts/release-linux.sh` makes a `.deb` and a `.tar.gz` for
+64-bit Intel and AMD computers. It needs Docker. Hardly anyone has used it on a real desktop, so
+please [open an issue](https://github.com/rajparekhinc/mindmirror-app/issues) if something breaks,
+and say which distribution and desktop you use.
 
 ## Agents
 
