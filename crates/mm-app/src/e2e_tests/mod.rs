@@ -22,4 +22,5 @@ mod harness;
 mod history;
 mod mentions;
 mod models;
+mod settings_close;
 mod timing;

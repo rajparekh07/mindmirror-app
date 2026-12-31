@@ -108,7 +108,7 @@ default agent when the window opens and keeps one session open ahead of the next
   library into `crates/mm-app/assets/licences/rust-std.txt` (from its `rust-src` component), then
   run every check above.
 - Rune moves fast. When an API differs from what you expect, read the pinned source in
-  `~/.cargo/git/checkouts/rune-*/7f958c3*/` rather than guessing.
+  `~/.cargo/git/checkouts/rune-*/a29d16a*/` rather than guessing.
 
 ## Rules
 
