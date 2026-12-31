@@ -667,3 +667,113 @@ fn send_reads_clearly_in_light_and_dark() {
         assert!(ratio >= 4.5, "dark {dark}: white on Send is {ratio:.2}:1");
     }
 }
+
+/// [`app`] with the window's own keys and the caret in the note, as after a click there.
+fn keyed_app() -> (Runtime<State>, Sent) {
+    let (mut rt, sent) = app(NOTE, claude());
+    rt.on_key = Some(crate::on_key);
+    let (x, y) = on_line(&rt, 0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    (rt, sent)
+}
+
+/// ⇧⌘Return, as a Mac sends it.
+fn window_key(rt: &mut Runtime<State>) {
+    let mods = Mods {
+        shift: true,
+        ..test_support::cmd()
+    };
+    test_support::key(rt, Key::Enter, mods, 30);
+}
+
+#[test]
+fn the_key_opens_the_window_for_the_carets_line_and_closes_it() {
+    let (mut rt, sent) = keyed_app();
+    let end = offset_of(&rt, "pack?") + "pack?".len();
+    rt.state.notes.open_mut().editor.doc.set_caret(end);
+    settle(&mut rt);
+    let line = on_line(&rt, offset_of(&rt, "What should"));
+    let text = rt.state.notes.open().editor.doc.text.clone();
+    window_key(&mut rt);
+    let w = rect(&rt, "agent-window").expect("the window opens");
+    assert!(
+        w[1] > line.1 && w[1] < line.1 + 40.0,
+        "just under the caret's line: {w:?}, line at {line:?}"
+    );
+    typ(&mut rt, "Keep it to a carry-on");
+    // Pressed again, it closes: nothing is asked and the note is as it was.
+    window_key(&mut rt);
+    assert!(!shown(&rt, "agent-window"));
+    assert!(asks_sent(&sent).is_empty());
+    assert_eq!(rt.state.notes.open().editor.doc.text, text);
+    assert!(rt.state.notes.open().editor.doc.focused, "back in the note");
+
+    window_key(&mut rt);
+    typ(&mut rt, "Keep it to a carry-on");
+    press(&mut rt, Key::Enter);
+    let asks = asks_sent(&sent);
+    assert_eq!(asks.len(), 1);
+    let said = texts(&asks[0].2);
+    assert!(said.iter().any(|t| t.contains("What should I pack?")));
+    assert_eq!(said.last().unwrap(), "Keep it to a carry-on");
+}
+
+#[test]
+fn the_key_works_from_history_recently_deleted_and_the_list() {
+    let (mut rt, _) = keyed_app();
+    test_support::key(&mut rt, Key::Command('y'), test_support::cmd(), 30);
+    assert!(rt.state.history_view.is_some());
+    window_key(&mut rt);
+    assert!(rt.state.history_view.is_none(), "back to the note");
+    assert!(shown(&rt, "agent-window"));
+    press(&mut rt, Key::Escape);
+
+    rt.state.trash.shown = true;
+    rt.state.notes.open_mut().editor.doc.focused = false;
+    settle(&mut rt);
+    window_key(&mut rt);
+    assert!(!rt.state.trash.shown);
+    assert!(shown(&rt, "agent-window"));
+    press(&mut rt, Key::Escape);
+
+    // From the list, with no caret showing in the note.
+    let (mut rt, _) = keyed_app();
+    rt.state.sidebar = true;
+    rt.state.notes.open_mut().editor.doc.focused = false;
+    settle(&mut rt);
+    rt.focus_by_role_in("list", "option", "Trip to Lisbon");
+    settle(&mut rt);
+    window_key(&mut rt);
+    let title = on_line(&rt, 0);
+    let w = rect(&rt, "agent-window").expect("opens under the caret's line");
+    assert!(w[1] > title.1 && w[1] < title.1 + 60.0, "{w:?}, {title:?}");
+}
+
+#[test]
+fn the_key_leaves_settings_alone() {
+    let (mut rt, _) = keyed_app();
+    test_support::key(&mut rt, Key::Command(','), test_support::cmd(), 30);
+    assert!(rt.state.prefs.open);
+    window_key(&mut rt);
+    assert!(rt.state.prefs.open && rt.state.agent_window.is_none());
+}
+
+#[test]
+fn the_edit_menu_and_the_texts_menu_show_the_key() {
+    let want: rune::Shortcut = KEYS.parse().unwrap();
+    let items = crate::menus::edit_menu();
+    assert_eq!(items[0].title(), "Ask Agent…");
+    assert_eq!(
+        items[0].location(),
+        &rune::MenuLocation::Named("Edit".into())
+    );
+    assert_eq!(items[0].key_equivalent_shortcut(), Some(&want));
+    let menu = with_item(PopupMenu::new(), "Claude Code", PopupMenu::new());
+    let PopupEntry::Item(ask) = &menu.entries()[0] else {
+        panic!("Ask comes first");
+    };
+    assert_eq!(ask.key_equivalent_shortcut(), Some(&want));
+}
