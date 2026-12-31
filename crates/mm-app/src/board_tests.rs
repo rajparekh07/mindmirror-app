@@ -322,3 +322,20 @@ fn a_board_the_note_already_matches_is_no_edit() {
     assert!(has(&rt, "board") && !has(&rt, "board/arranged"));
     assert_eq!(md(&rt), ARRANGED, "no line changed, so nothing new to save");
 }
+
+#[test]
+fn the_agent_windows_key_asks_about_the_board_that_shows() {
+    let (mut rt, _) = boarded(NOTE, &spec(false));
+    let mods = rune::Mods {
+        shift: true,
+        ..crate::test_support::cmd()
+    };
+    crate::test_support::key(&mut rt, Key::Enter, mods, 10);
+    let w = rt.state.agent_window.as_ref().expect("the window opens");
+    assert!(
+        matches!(&w.target, crate::agent_window::Target::Card(_)),
+        "{:?}",
+        w.target
+    );
+    assert!(has(&rt, "agent-window"), "over the board");
+}
