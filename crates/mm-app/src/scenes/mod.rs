@@ -5,8 +5,8 @@
 //!   note with every toolbar format (`formats*`), a table (`table*`), the page zoomed
 //!   (`zoomed*`), a list of notes dated, pinned and in folders, Find in Note, the sidebar hidden,
 //!   a search, a failed save.
-//! - [`asks`]: an answer block in each of its states (`ask-*`) and the History view of a note
-//!   with three asks (`history*`).
+//! - [`asks`]: a line ready to ask with its icon (`answer-style*`), an answer block in each of its
+//!   states (`ask-*`) and the History view of a note with three asks (`history*`).
 //! - [`cards`]: an agent's cards, inline in the answer, in the margin and kept in the note
 //!   (`cards*`), an interactive Canvas drawn by its script (`canvas*`), and a kept card changed
 //!   where it is (`card-edit*`).
@@ -32,6 +32,7 @@
 //! add an agent's cards the same way.
 
 use crate::State;
+use crate::answer_style::AnswerStyle;
 use crate::notes::Notes;
 use crate::trash_view;
 
@@ -135,6 +136,19 @@ pub(crate) const ALL: &[Scene] = &[
     ("hidden-dark", |s| dark(s, notes::hidden)),
     ("search", |s| light(s, notes::search)),
     ("save-error", |s| light(s, notes::save_error)),
+    // Before asking: the icon beside the line that says how the agent answers.
+    ("answer-style", |s| {
+        light(s, |s| asks::styled(s, AnswerStyle::Auto))
+    }),
+    ("answer-style-dark", |s| {
+        dark(s, |s| asks::styled(s, AnswerStyle::Auto))
+    }),
+    ("answer-style-text", |s| {
+        light(s, |s| asks::styled(s, AnswerStyle::Text))
+    }),
+    ("answer-style-rich-dark", |s| {
+        dark(s, |s| asks::styled(s, AnswerStyle::Rich))
+    }),
     ("ask-waiting", |s| light(s, asks::asked)),
     ("ask-streaming", |s| light(s, asks::streaming)),
     ("ask-done", |s| light(s, asks::answered)),

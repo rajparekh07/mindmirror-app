@@ -3,6 +3,7 @@
 
 use rune::{Cx, El, FieldMenuContext, PopupMenu, Span, TextStyle, Tx, col, el, row, text};
 
+use crate::answer_style;
 use crate::ask::block;
 use crate::asking::{answer_settings, keep_answer};
 use crate::editor::{BODY, Look, copy_image, markdown};
@@ -196,6 +197,9 @@ pub(super) fn note(s: &State, look: &Look, text_w: f32) -> (El, Vec<El>) {
                 .key(format!("kept-error-{}", range.start)),
         };
         field = field.line_widget_auto(range.end, col().w_full().py(6.0).child(el));
+    }
+    if let Some((at, icon)) = answer_style::beside_line(s, look) {
+        field = field.line_widget_auto(at, icon);
     }
     (field, margin)
 }

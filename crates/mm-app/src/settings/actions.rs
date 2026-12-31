@@ -198,7 +198,7 @@ impl State {
         self.history_retry = None;
         self.record_history(now);
         self.history_syncs.finish();
-        let history_waits = self.history.unwritten.values().any(|e| !e.is_empty());
+        let history_waits = self.notes.iter().any(|n| self.history_waits(n.id));
         if let crate::Disk::Open(lib) = &self.disk
             && (lib.next_due().is_some() || history_waits)
         {
@@ -230,7 +230,7 @@ impl State {
                 return;
             }
         }
-        self.notes = crate::notes::Notes::default();
+        self.let_go_of_notes();
         // Copies under way belong to the old folder, and the new one's note ids start over.
         let stopped = self.copies.clear();
         self.history_view = None;

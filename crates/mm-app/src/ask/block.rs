@@ -157,6 +157,19 @@ pub(crate) fn icon_button<S: 'static>(
     look: &Look,
     f: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
+    icon_button_in(look.secondary, key, label, tip, glyph, look, f)
+}
+
+/// [`icon_button`] with its icon in `color`.
+pub(crate) fn icon_button_in<S: 'static>(
+    color: Color,
+    key: String,
+    label: impl Into<String>,
+    tip: impl Into<String>,
+    glyph: &'static Icon,
+    look: &Look,
+    f: impl Fn(&mut S, &mut Tx) + 'static,
+) -> El {
     let (hover, press) = icon_fills(look);
     el().key(key)
         .role("button")
@@ -170,7 +183,7 @@ pub(crate) fn icon_button<S: 'static>(
         .hover(hover)
         .press(press)
         .on_press(f)
-        .child(icon(glyph, 15.0).color(look.secondary).a11y_hidden())
+        .child(icon(glyph, 15.0).color(color).a11y_hidden())
 }
 
 /// The ✓ menu for answer `id`, read from the rules as they are now.

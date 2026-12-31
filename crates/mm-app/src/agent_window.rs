@@ -41,6 +41,7 @@ use rune::{
 };
 
 use crate::State;
+use crate::answer_style::{self, AnswerStyle};
 use crate::ask::{AskId, CardAsk, block};
 use crate::asking::{AskAt, Cards};
 use crate::commands::{self, Command};
@@ -274,8 +275,9 @@ impl State {
 
     /// A follow-up in answer `id`. One that was about a card in the note gets the card as it is
     /// now, which may have changed since.
-    pub(crate) fn follow_up_answer(&mut self, id: &str, request: &str) -> bool {
+    pub(crate) fn follow_up_answer(&mut self, id: &str, request: &str, style: AnswerStyle) -> bool {
         self.flush_cards(std::time::Instant::now());
+        self.asks.style = style;
         let ui = &self.notes.open().ui;
         let card = self
             .asks
@@ -456,19 +458,26 @@ impl State {
             return self.run_command(&cmd, &request, &[], &target, Some(at));
         }
         if let Some((cmd, words)) = commands::in_request(self, &request) {
+            if let Some(style) = answer_style::of_command(&cmd) {
+                self.set_answer_style(style);
+                return !words.is_empty() && self.ask_target(target, &words);
+            }
             let at = match target {
                 Target::Line(at) | Target::Mention(at, _) => Some(at),
                 Target::Answer(_) | Target::Card(_) => None,
             };
             return self.run_command(&cmd, &words, &[], &target, at);
         }
+        self.ask_target(target, &request)
+    }
+
+    /// Asks `request` of what the window is about, answered as the note's asks are.
+    fn ask_target(&mut self, target: Target, request: &str) -> bool {
         match target {
-            Target::Line(at) => self.ask_at(at, AskAt::request(request.as_str(), None)),
-            Target::Mention(at, agent) => {
-                self.ask_at(at, AskAt::request(request.as_str(), Some(&agent)))
-            }
-            Target::Answer(id) => self.follow_up_answer(&id, &request),
-            Target::Card(surface) => self.ask_card(&surface, &request),
+            Target::Line(at) => self.ask_at(at, AskAt::request(request, None)),
+            Target::Mention(at, agent) => self.ask_at(at, AskAt::request(request, Some(&agent))),
+            Target::Answer(id) => self.follow_up_answer(&id, request, self.answer_style()),
+            Target::Card(surface) => self.ask_card(&surface, request),
         }
     }
 }
@@ -554,6 +563,11 @@ pub fn view(s: &State, look: &Look, system: System) -> Option<El> {
             .font(NOTE)
             .color(look.secondary),
         );
+    }
+
+    // A choice of how it answers shows here too, where it can be changed.
+    if command.is_none() && !on_card && s.answer_style() != AnswerStyle::Auto {
+        head = head.child(answer_style::button(s, "agent-window-style", look));
     }
 
     let placeholder = if let Some(c) = command {

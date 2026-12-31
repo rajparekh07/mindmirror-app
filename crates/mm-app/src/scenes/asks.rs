@@ -9,6 +9,7 @@ use mm_store::HistoryEvent;
 use serde_json::json;
 
 use crate::State;
+use crate::answer_style::AnswerStyle;
 use crate::ask::{Access, AskError, Asks, Choice, FromAgent, Grant, NullLink, PermissionAsk};
 use crate::history::view::HistoryView;
 use crate::history::{kind, now_ms};
@@ -60,6 +61,14 @@ fn trip(s: &mut State) {
     let end = ed.doc.text.len();
     ed.doc.set_caret(end);
     s.asks = Asks::new(Box::new(|_| Box::new(NullLink)));
+}
+
+/// The trip note, its question ready to ask and answers in `style`.
+pub(super) fn styled(s: &mut State, style: AnswerStyle) {
+    trip(s);
+    only_codex(s);
+    s.notes.open_mut().editor.doc.focused = true;
+    s.set_answer_style(style);
 }
 
 pub(super) fn asked(s: &mut State) -> String {

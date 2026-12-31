@@ -26,6 +26,7 @@
 //! - In the agent window, a request that starts with a command's name (`/shorten`) runs it on
 //!   what the window is about. Any other `/word` goes to the agent as typed: agents have
 //!   commands of their own.
+//! - `/text`, `/rich` and `/auto` choose how the agent answers ([`crate::answer_style`]).
 //! - `/custom` makes a command of the user's own, and changes or deletes one ([`custom`]). They
 //!   are kept in the settings file.
 //!
@@ -44,6 +45,7 @@ use rune::{
 
 use crate::State;
 use crate::agent_window::Target;
+use crate::answer_style::{self, AnswerStyle};
 use crate::ask::{self, Asks, Mention, block};
 use crate::asking::AskAt;
 use crate::editor::{self, Editor, Look};
@@ -66,17 +68,20 @@ pub enum Group {
     Plan,
     Write,
     Think,
+    /// How the agent answers ([`crate::answer_style`]).
+    Answer,
     /// `/custom`.
     More,
 }
 
 impl Group {
-    pub const ALL: [Group; 6] = [
+    pub const ALL: [Group; 7] = [
         Group::Yours,
         Group::Make,
         Group::Plan,
         Group::Write,
         Group::Think,
+        Group::Answer,
         Group::More,
     ];
 
@@ -87,6 +92,7 @@ impl Group {
             Group::Plan => "Plan",
             Group::Write => "Write",
             Group::Think => "Think",
+            Group::Answer => "How it answers",
             Group::More => "Your own",
         }
     }
@@ -133,7 +139,7 @@ pub struct Command {
 }
 
 /// Every command, in the menu's order: the user's own, the built-in ones (without any that one of
-/// the user's own has the name of), then `/custom`.
+/// the user's own has the name of), the ones for how the agent answers, then `/custom`.
 pub fn all(own: &[mm_settings::Command]) -> Vec<Command> {
     let mut out: Vec<Command> = Vec::new();
     for c in own {
@@ -176,6 +182,11 @@ pub fn all(own: &[mm_settings::Command]) -> Vec<Command> {
             shape: b.shape,
             prompt: b.prompt.into(),
         });
+    }
+    for c in answer_style::commands() {
+        if !out.iter().any(|o| o.name == c.name) {
+            out.push(c);
+        }
     }
     out.push(Command {
         name: CUSTOM.into(),
@@ -353,7 +364,7 @@ pub fn at_caret(doc: &TextEdit, known: impl Fn(&str) -> bool) -> Option<Typed> {
 
 /// Takes what was typed for a command out of the note, as one undoable edit, with the space it
 /// would leave behind. The caret ends where the `/` was, which is returned.
-fn take_out(ed: &mut Editor, t: &Typed) -> usize {
+pub(crate) fn take_out(ed: &mut Editor, t: &Typed) -> usize {
     let doc = &mut ed.doc;
     let mut r = t.range.clone();
     let spaced = doc.text[..r.start].ends_with(' ');
@@ -641,6 +652,11 @@ impl State {
             None => About::Note,
         };
         let prompt = message(cmd, words, &about);
+        // The built-in ones say what they make. The user's own follow the note's choice.
+        let style = match cmd.shape {
+            Shape::Own => self.answer_style(),
+            _ => AnswerStyle::Auto,
+        };
         let request = ask::Request {
             text: &prompt,
             mentions: named,
@@ -648,12 +664,15 @@ impl State {
         let asked = match target {
             Target::Answer(id) if mentions => {
                 let found = crate::look_up(self, named);
+                self.asks.style = style;
                 self.asks.follow_up_mentioning(id, &prompt, named, &found)
             }
-            Target::Answer(id) => self.follow_up_answer(id, &prompt),
+            Target::Answer(id) => self.follow_up_answer(id, &prompt, style),
             Target::Card(surface) => self.ask_card(surface, &prompt),
-            Target::Line(at) => self.ask_at(*at, AskAt::request(request, None)),
-            Target::Mention(at, agent) => self.ask_at(*at, AskAt::request(request, Some(agent))),
+            Target::Line(at) => self.ask_at(*at, AskAt::request(request, None).styled(style)),
+            Target::Mention(at, agent) => {
+                self.ask_at(*at, AskAt::request(request, Some(agent)).styled(style))
+            }
         };
         if asked && shows_change_first(&about) {
             let ed = &self.notes.open().editor;
@@ -692,6 +711,10 @@ impl State {
         if cmd.name == CUSTOM {
             take_out(&mut self.notes.open_mut().editor, t);
             custom::open(self, &words, tx);
+            return;
+        }
+        if let Some(style) = answer_style::of_command(cmd) {
+            self.answer_in(style, t, tx);
             return;
         }
         if self.roster.agents.is_empty() {
@@ -953,7 +976,10 @@ pub fn pick_menu(
         a + doc.text[a..b].trim_end().len()
     };
     s.picker_caret.set(Some([point.x, point.y, 0.0, 0.0]));
-    if s.roster.agents.is_empty() {
+    if let Some(style) = answer_style::of_command(&cmd) {
+        s.set_answer_style(style);
+        s.ask_line(at, tx);
+    } else if s.roster.agents.is_empty() {
         s.open_hung_window(Target::Line(at), tx);
     } else {
         s.start_command(&cmd, "", &[], at, false, tx);

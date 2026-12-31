@@ -130,7 +130,9 @@ fn read(s: &State, w: &Window) -> Result<(Option<usize>, String, String), String
     };
     let own = &s.prefs.settings().commands;
     let kept = at.is_some_and(|i| own[i].name == name);
-    let built_in = name == CUSTOM || builtin::BUILTINS.iter().any(|b| b.name == name);
+    let built_in = name == CUSTOM
+        || builtin::BUILTINS.iter().any(|b| b.name == name)
+        || crate::answer_style::commands().any(|c| c.name == name);
     // One that had the name before mindmirror did keeps it.
     if built_in && !kept {
         return Err(format!("/{name} is built in. Pick another name."));

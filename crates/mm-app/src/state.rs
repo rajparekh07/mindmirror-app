@@ -9,6 +9,7 @@ use std::time::Instant;
 use rune::TextEdit;
 
 use crate::SAMPLE;
+use crate::answer_style::AnswerStyle;
 use crate::ask::Asks;
 use crate::editor::Editor;
 use crate::editor::attachments::Attachments;
@@ -94,6 +95,11 @@ pub(crate) struct State {
     /// The open note, and since when: once it has been open a moment, its earlier session is
     /// loaded ahead of its first ask ([`State::warm_resume`]). `true` once that was tried.
     pub(super) open_since: Option<(NoteId, Instant, bool)>,
+    /// How each note's asks are answered, for the notes whose choice is known: made in this run,
+    /// or read from the note's history (see [`crate::answer_style`]).
+    pub(super) answer_styles: HashMap<NoteId, AnswerStyle>,
+    /// The menu for that is open from the note, which gave up the focus to it.
+    pub(super) answer_menu: bool,
     /// Recently Deleted.
     pub(super) trash: trash_view::Trash,
     /// The agent window (right-click in a note), when it's open.
@@ -202,6 +208,8 @@ impl Default for State {
             history_retry: None,
             history_syncs: Default::default(),
             open_since: None,
+            answer_styles: HashMap::new(),
+            answer_menu: false,
             trash: trash_view::Trash::default(),
             agent_window: None,
             follow_up: None,

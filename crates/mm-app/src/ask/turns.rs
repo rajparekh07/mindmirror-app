@@ -12,6 +12,7 @@ use super::{
     Action, Answer, AskEvent, AskId, Asks, CardAsk, Lookup, MARK, Mention, PREFIX, Status,
     ThreadId, ToAgent, prompt, without_cards,
 };
+use crate::answer_style::AnswerStyle;
 use crate::editor::markdown::{self, task_id, task_state};
 use crate::editor::{Editor, line_range};
 
@@ -181,10 +182,38 @@ impl Asks {
     /// new turn in the answer's session, and its reply streams into the same block. It waits
     /// while the thread is busy. True when it was sent or queued.
     pub fn act(&mut self, id: &str, prompt: Vec<PromptBlock>) -> bool {
-        self.act_on(id, prompt, None)
+        self.act_on(id, prompt, None, false)
     }
 
-    fn act_on(&mut self, id: &str, prompt: Vec<PromptBlock>, card: Option<CardAsk>) -> bool {
+    /// A follow-up in answer `id`, answered in [`Asks::style`]. One that changes `card` alone
+    /// takes no style: the answer is the card.
+    fn follow(&mut self, id: &str, mut prompt: Vec<PromptBlock>, card: Option<CardAsk>) -> bool {
+        let Some(thread) = self.answers.get(id).map(|a| a.thread) else {
+            return false;
+        };
+        let style = match &card {
+            Some(c) if c.only => AnswerStyle::Auto,
+            _ => self.style,
+        };
+        self.say_style(thread, style, &mut prompt);
+        self.act_on(id, prompt, card, style == AnswerStyle::Text)
+    }
+
+    /// Whether the turn answer `id` is running was asked for in text only, so its agent makes no
+    /// cards.
+    pub fn text_only(&self, id: &str) -> bool {
+        self.answers
+            .get(id)
+            .is_some_and(|a| a.text_only && a.status.in_flight())
+    }
+
+    fn act_on(
+        &mut self,
+        id: &str,
+        prompt: Vec<PromptBlock>,
+        card: Option<CardAsk>,
+        text_only: bool,
+    ) -> bool {
         let Some(a) = self.answers.get(id) else {
             return false;
         };
@@ -195,10 +224,11 @@ impl Asks {
                 prompt,
                 card,
                 edits_first: false,
+                text_only,
             });
             return true;
         }
-        self.start_action(id, prompt, card);
+        self.start_action(id, prompt, card, text_only);
         true
     }
 
@@ -231,7 +261,7 @@ impl Asks {
         if request.is_empty() || !self.answers.contains_key(id) {
             return false;
         }
-        self.act(id, vec![PromptBlock::Text(request)])
+        self.follow(id, vec![PromptBlock::Text(request)], None)
     }
 
     /// As [`Asks::follow_up`], with the notes and files `mentions` name, found with `lookup`.
@@ -251,7 +281,7 @@ impl Asks {
         if let Some(a) = self.answers.get_mut(id) {
             a.notes.extend(missing);
         }
-        self.act(id, prompt)
+        self.follow(id, prompt, None)
     }
 
     /// As [`Asks::follow_up`], handing the agent `card` to change.
@@ -261,10 +291,16 @@ impl Asks {
             return false;
         }
         let prompt = vec![card.prompt(), PromptBlock::Text(request)];
-        self.act_on(id, prompt, Some(card))
+        self.follow(id, prompt, Some(card))
     }
 
-    fn start_action(&mut self, id: &str, prompt: Vec<PromptBlock>, card: Option<CardAsk>) {
+    fn start_action(
+        &mut self,
+        id: &str,
+        prompt: Vec<PromptBlock>,
+        card: Option<CardAsk>,
+        text_only: bool,
+    ) {
         let Some(a) = self.answers.get_mut(id) else {
             return;
         };
@@ -277,6 +313,7 @@ impl Asks {
         a.continued = true;
         a.proposed = false;
         a.edits_first = false;
+        a.text_only = text_only;
         a.held = None;
         a.prompt = prompt.clone();
         a.only_card = None;
@@ -311,7 +348,7 @@ impl Asks {
                 .is_some_and(|a| a.thread == thread && !a.status.in_flight() && !a.ending)
         }) && let Some(q) = self.actions.remove(i)
         {
-            self.start_action(&q.ask, q.prompt, q.card);
+            self.start_action(&q.ask, q.prompt, q.card, q.text_only);
             if let Some(a) = self.answers.get_mut(&q.ask) {
                 a.edits_first = q.edits_first;
             }
@@ -648,6 +685,7 @@ impl Asks {
         again.lent = a.lent.clone();
         again.only_card = a.only_card.clone();
         again.edits_first = a.edits_first;
+        again.text_only = a.text_only;
         self.answers.insert(id.to_owned(), again);
         self.answer_agent.insert(id.to_owned(), self.rule_agent(id));
         self.log.record(&AskEvent::Asked {
