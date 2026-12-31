@@ -40,6 +40,7 @@ fn att_of(s: &mut S) -> Attach<'_> {
         ed: &mut s.ed,
         att: &mut s.att,
         files: Box::new(s.files.as_mut()),
+        note: None,
     }
 }
 

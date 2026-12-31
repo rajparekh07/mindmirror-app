@@ -36,8 +36,8 @@
 //! only blurs what is behind the app's window, so it can't be used for a pop-up inside it.
 
 use rune::{
-    Align, BackdropBlur, El, FieldMenuContext, PointerPress, PopupEntry, PopupItem, PopupMenu,
-    Shadow, Side, TextEdit, TextStyle, Tx, col, row, text, text_input,
+    Align, BackdropBlur, El, FieldMenuContext, PointerPress, PopupItem, PopupMenu, Shadow, Side,
+    TextEdit, TextStyle, Tx, col, row, text, text_input,
 };
 
 use crate::State;
@@ -119,24 +119,7 @@ pub fn with_item(menu: PopupMenu, agent: &str, commands: PopupMenu) -> PopupMenu
     if !menu.entries().is_empty() {
         out = out.separator();
     }
-    for entry in menu.entries() {
-        out = match entry {
-            PopupEntry::Item(item) => out.item(item.clone()),
-            PopupEntry::Separator => out.separator(),
-            PopupEntry::Submenu {
-                title,
-                menu,
-                enabled,
-            } => out.submenu_enabled(title.clone(), menu.clone(), *enabled),
-            _ => out,
-        };
-    }
-    out.selected = menu.selected.clone();
-    out.access_key = menu.access_key;
-    match menu.menu_style() {
-        Some(style) => out.style(style.clone()),
-        None => out,
-    }
+    crate::menus::append(out, &menu, |_| None)
 }
 
 /// The note text's menu: "Ask {agent}…" first, for the line right-clicked.

@@ -464,6 +464,7 @@ pub(super) fn attachments_of(s: &mut State) -> Attach<'_> {
         ed: &mut note.editor,
         att: &mut s.attachments,
         files,
+        note: Some(note.id),
     }
 }
 
