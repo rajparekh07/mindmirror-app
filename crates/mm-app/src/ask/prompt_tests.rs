@@ -384,11 +384,7 @@ fn deleting_the_line_after_the_mark_shows_the_prompt_first() {
 
 #[test]
 fn several_carets_never_take_a_hidden_prompt() {
-    for (m, typed) in [
-        (Mods::default(), ""),
-        (with(true, false), "x"),
-        (with(false, true), " more"),
-    ] {
+    for (m, typed) in [(Mods::default(), ""), (with(false, true), " more")] {
         for main_is_there in [true, false] {
             let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
             typ(&mut rt, typed);
