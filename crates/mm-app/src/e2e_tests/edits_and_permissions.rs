@@ -89,6 +89,11 @@ fn a_proposed_edit_waits_on_its_card_and_allow_once_makes_it() {
             .any(|(_, p)| p == id),
         "the answer stays under its line"
     );
+    // The change is in the note, so the prompt did its work: it goes with the answer.
+    app.click(&format!("{id}/discard"));
+    assert!(!app.md().contains("Swap the milk?"), "{}", app.md());
+    app.undo();
+    assert!(app.has(&format!("{id}/block")));
     app.quit();
     assert_eq!(
         w.read("Groceries.md"),

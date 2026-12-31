@@ -121,7 +121,7 @@ fn the_check_keeps_and_the_cross_discards_with_undo() {
     let (mut rt, _, _dir) = answered();
     rt.click("answer:1/keep");
     settle(&mut rt);
-    assert_eq!(md(&rt), "Trip\nWhat should I pack?\nPack layers.\nAfter\n");
+    assert_eq!(md(&rt), "Trip\nPack layers.\nAfter\n");
     undo(&mut rt);
     assert!(rt.find("answer:1/block").is_some(), "undo brings it back");
 
@@ -137,7 +137,7 @@ fn a_focused_icon_button_works_from_the_keyboard() {
     rt.update(|_, tx| tx.focus("answer:1/keep", true));
     settle(&mut rt);
     key(&mut rt, Key::Enter, Mods::default());
-    assert_eq!(md(&rt), "Trip\nWhat should I pack?\nPack layers.\nAfter\n");
+    assert_eq!(md(&rt), "Trip\nPack layers.\nAfter\n");
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn the_check_menu_offers_keep_and_the_auto_allow_options() {
         ]
     );
     pick(&mut rt, "keep");
-    assert_eq!(md(&rt), "Trip\nWhat should I pack?\nPack layers.\nAfter\n");
+    assert_eq!(md(&rt), "Trip\nPack layers.\nAfter\n");
 }
 
 #[test]
@@ -195,7 +195,7 @@ fn always_keep_keeps_this_answer_and_every_later_one_without_moving_the_caret() 
     assert!(rt.state.asks.rules.keeps_answers("claude-code"));
     assert_eq!(
         md(&rt),
-        "Trip\nWhat should I pack?\nPack layers.\nAfter\n",
+        "Trip\nPack layers.\nAfter\n",
         "the answer the menu hangs off is kept too"
     );
 
@@ -212,10 +212,7 @@ fn always_keep_keeps_this_answer_and_every_later_one_without_moving_the_caret() 
     assert!(!poll_auto_keep(&mut rt), "nothing to keep mid-answer");
     done(&mut rt, "answer:2");
     assert!(poll_auto_keep(&mut rt));
-    assert_eq!(
-        md(&rt),
-        "Trip\nWhat should I pack?\nPack layers.\nAfter\nWhat about shoes?\nTrainers.\n"
-    );
+    assert_eq!(md(&rt), "Trip\nPack layers.\nAfter\nTrainers.\n");
     let doc = &rt.state.notes.open().editor.doc;
     assert_eq!((doc.anchor, doc.focus), (2, 2), "the caret stayed put");
     assert!(rt.find("answer:2/block").is_none());
@@ -258,7 +255,7 @@ fn always_keep_keeps_an_answer_that_ends_while_another_note_is_open() {
     let note = rt.state.notes.get_mut(trip).unwrap();
     assert_eq!(
         note.editor.to_markdown(),
-        "Trip\nWhat should I pack?\nPack layers.\nAfter\nThen rest.\n"
+        "Trip\nPack layers.\nThen rest.\n"
     );
     let doc = &note.editor.doc;
     assert_eq!((doc.anchor, doc.focus), (2, 2), "that note's caret stayed");
@@ -469,7 +466,7 @@ fn the_menu_and_its_rules_are_gone_once_the_answer_is_kept() {
         )
     });
     settle(&mut rt);
-    assert_eq!(md(&rt), "Trip\nWhat should I pack?\nPack layers.\nAfter\n");
+    assert_eq!(md(&rt), "Trip\nPack layers.\nAfter\n");
 }
 
 #[test]

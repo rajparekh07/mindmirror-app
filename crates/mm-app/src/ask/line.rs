@@ -196,6 +196,66 @@ impl Asks {
         (!s.is_empty()).then_some(s)
     }
 
+    /// `line`'s text as a prompt an answer can take the place of ([`Answer::prompt_line`]): the
+    /// part before the answer anchored on it, if any, with the `@agent`, `@note` and `@file` it
+    /// mentions. `None` where the line is more than what was asked: code, a heading, the note's
+    /// title (its first line with text), a to-do, a line with a card, a table, or an image or file
+    /// attached on it, or any line while text is selected, as that is the note's own text.
+    pub(super) fn prompt_line(ed: &Editor, line: &Range<usize>) -> Option<String> {
+        let doc = &ed.doc;
+        let block = doc
+            .paragraphs()
+            .iter()
+            .find(|p| p.range.start == line.start)
+            .map(|p| p.block);
+        let title = doc.text[..line.start].trim().is_empty();
+        if doc.anchor != doc.focus
+            || title
+            || matches!(block, Some(rune::Block::Code | rune::Block::Heading(_)))
+        {
+            return None;
+        }
+        let mut end = line.end;
+        for (r, id) in doc.pills() {
+            if r.start < line.start || r.end > line.end {
+                continue;
+            }
+            if is_answer(id) {
+                end = end.min(r.start);
+            } else if crate::mention::parse_id(id).is_none() {
+                return None;
+            }
+        }
+        Some(doc.text[line.start..end].to_owned())
+    }
+
+    /// Where the prompt that answer `id` takes the place of is in the note: from its line's start
+    /// to the answer's mark. `None` when the line isn't one to replace, or the user changed it
+    /// since asking.
+    pub fn prompt_range(&self, id: &str, ed: &Editor) -> Option<Range<usize>> {
+        let asked = self.answers.get(id)?.prompt_line.as_deref()?;
+        let (r, _) = ed.doc.pills().find(|(_, p)| *p == id)?;
+        let start = line_range(&ed.doc.text, r.start).start;
+        (ed.doc.text[start..r.start] == *asked).then_some(start..r.start)
+    }
+
+    /// The prompts out of sight, by their answers: those whose answer is there in their place. One
+    /// a caret or a selection is at shows, so nobody edits or deletes text they can't see, and so
+    /// does one an edit would have taken unseen ([`Asks::after_edit`]).
+    pub fn hidden_prompts(&self, ed: &Editor) -> Vec<(AskId, Range<usize>)> {
+        let carets = ed.doc.carets();
+        let at = |r: &Range<usize>| {
+            carets
+                .iter()
+                .any(|c| c.anchor.max(c.focus) >= r.start && c.anchor.min(c.focus) <= r.end)
+        };
+        self.anchors(ed)
+            .filter(|(_, id)| self.answers.get(*id).is_some_and(|a| a.answered))
+            .filter_map(|(_, id)| Some((id.to_owned(), self.prompt_range(id, ed)?)))
+            .filter(|(id, r)| r.start < r.end && !at(r) && !self.shown_since_edit(id, r.start, ed))
+            .collect()
+    }
+
     /// Ranges to dim: each answered ask line, up to its anchor.
     pub fn dimmed(&self, ed: &Editor) -> Vec<Range<usize>> {
         self.anchors(ed)

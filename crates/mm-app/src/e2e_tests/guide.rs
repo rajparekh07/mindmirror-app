@@ -38,8 +38,8 @@ fn a_new_person_follows_the_guide() {
     app.quit();
     let saved = w.read("Set up mindmirror.md");
     assert!(
-        saved.contains("What can I cook with eggs, rice and spinach?\nEgg fried rice."),
-        "{saved}"
+        saved.contains("to ask your agent:\nEgg fried rice."),
+        "in place of the prompt: {saved}"
     );
     assert!(
         saved.contains("[Copy the prompt](mindmirror:copy-prompt)"),

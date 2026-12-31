@@ -54,6 +54,14 @@ fn below_cards(ed: &Editor, at: usize) -> usize {
     }
 }
 
+/// What kind of line starts at byte `at`.
+fn block_at(d: &rune::TextEdit, at: usize) -> Option<rune::Block> {
+    d.paragraphs()
+        .iter()
+        .find(|p| p.range.start == at)
+        .map(|p| p.block)
+}
+
 impl Asks {
     /// The answer a card made now in `thread` belongs to: the turn running there, else the
     /// thread's newest answer.
@@ -139,6 +147,15 @@ impl Asks {
     pub fn only_card(&self, id: &str) -> Option<&str> {
         let a = self.answers.get(id)?;
         a.only_card.as_deref().filter(|_| a.status.in_flight())
+    }
+
+    /// An edit answer `id` proposed is in the note now.
+    pub fn mark_note_edited(&mut self, id: &str) {
+        if let Some(a) = self.answers.get_mut(id) {
+            a.edited = true;
+            // Its card can be answered after the turn.
+            a.answered |= a.status == Status::Done;
+        }
     }
 
     /// Follows the cards handed to answers to the pills they have in the note now (`pill_of` a
@@ -420,9 +437,11 @@ impl Asks {
     }
 
     /// Writes answer `id`'s text (when Keep writes it and `finish`) and `cards` under its ask
-    /// line, after any cards already put there, and with `finish` takes the anchor out. One
-    /// undoable edit.
+    /// line, after any cards already put there, and with `finish` takes the anchor out, and the
+    /// prompt with it when the answer takes its place ([`Asks::prompt_range`]): what was written
+    /// moves up to its line, unless there's more text on it. One undoable edit.
     fn place(&mut self, id: &str, ed: &mut Editor, cards: &[String], finish: bool) -> bool {
+        self.not_the_person();
         let Some(a) = self.answers.get(id) else {
             return false;
         };
@@ -457,6 +476,23 @@ impl Asks {
             Some(slice)
         };
         let at = below_cards(ed, r.end);
+        let prompt = self.prompt_range(id, ed).filter(|_| finish);
+        // Nothing else is on the line, and something under it takes its place.
+        let whole_line = prompt.is_some()
+            && line_range(&ed.doc.text, r.end).end == r.end
+            && (text || !cards.is_empty() || at > r.end);
+        // An answer of one plain line stays the bullet, number or quote its prompt was.
+        let kind = prompt
+            .as_ref()
+            .and_then(|p| block_at(&ed.doc, p.start))
+            .filter(|b| {
+                use rune::Block::{Bullet, Numbered, Quote};
+                matches!(b, Bullet(_) | Numbered(_) | Quote)
+                    && text
+                    && cards.is_empty()
+                    && !a.view.text.contains('\n')
+                    && block_at(&a.view, 0) == Some(rune::Block::Paragraph)
+            });
         let mut end = at;
         ed.doc.break_history_group();
         ed.doc.undo_group(|d| {
@@ -477,11 +513,21 @@ impl Asks {
                 end = d.focus;
             }
             if finish {
-                // The anchor sits before everything written above, so taking it out last
-                // leaves those positions as they were until now.
-                d.set_selection(r.start, r.end);
+                // The anchor and the prompt sit before everything written above, so taking them
+                // out last leaves those positions as they were until now.
+                let from = prompt.map_or(r.start, |p| p.start);
+                let to = r.end + usize::from(whole_line);
+                let next = whole_line
+                    .then(|| kind.or_else(|| block_at(d, to)))
+                    .flatten();
+                d.set_selection(from, to);
                 d.insert("");
-                end -= r.end - r.start;
+                end -= to - from;
+                // The line that moved up is of its own kind, not the prompt's.
+                if let Some(block) = next {
+                    d.set_selection(from, from);
+                    d.set_block(block);
+                }
             }
         });
         ed.doc.break_history_group();
@@ -492,12 +538,16 @@ impl Asks {
         true
     }
 
-    /// Discard: the anchor leaves the note (undo brings the block back), and a card the agent
-    /// changed goes back to what it was when the user asked. A running turn stops.
+    /// Discard: the anchor leaves the note (undo brings the block back), the prompt shows again,
+    /// and a card the agent changed goes back to what it was when the user asked. A running turn
+    /// stops. When the agent changed the note as asked, the prompt goes too: it did its work.
     pub fn discard(&mut self, id: &str, ed: &mut Editor) -> bool {
+        self.not_the_person();
         let Some(r) = ed.doc.pills().find(|(_, p)| *p == id).map(|(r, _)| r) else {
             return false;
         };
+        let done = self.answers.get(id).is_some_and(|a| a.edited && a.answered);
+        let prompt = self.prompt_range(id, ed).filter(|_| done);
         self.stop(id);
         self.cancel_sign_in(id);
         let r = self.mark_and_line(id, ed, r);
@@ -516,6 +566,18 @@ impl Asks {
                     .map(move |(r, _)| (r, before.to_owned()))
             })
             .collect();
+        // Its line goes with a prompt that is all there is on it, but never the note's only one.
+        let gone = match prompt {
+            Some(p) => {
+                let end = line_range(&ed.doc.text, r.end).end;
+                let newline = end == r.end && end < ed.doc.text.len();
+                p.start..r.end + usize::from(newline)
+            }
+            None => r.clone(),
+        };
+        let next = (gone.end > r.end)
+            .then(|| block_at(&ed.doc, gone.end))
+            .flatten();
         let caret = ed.doc.focus;
         ed.doc.break_history_group();
         ed.doc.undo_group(|d| {
@@ -523,14 +585,18 @@ impl Asks {
             for (r, pill) in back {
                 d.replace_with_pill(r, pill, markdown::UI_MARK);
             }
-            d.set_selection(r.start, r.end);
+            d.set_selection(gone.start, gone.end);
             d.insert("");
+            if let Some(block) = next {
+                d.set_selection(gone.start, gone.start);
+                d.set_block(block);
+            }
         });
         ed.doc.break_history_group();
-        let caret = if caret >= r.end {
-            caret - (r.end - r.start)
+        let caret = if caret >= gone.end {
+            caret - (gone.end - gone.start)
         } else {
-            caret.min(r.start)
+            caret.min(gone.start)
         };
         ed.doc.set_caret(caret.min(ed.doc.text.len()));
         self.log.record(&AskEvent::Discarded { ask: id.to_owned() });
@@ -608,6 +674,8 @@ impl Asks {
         a.own_line = matches!(found, Some(Mark::Below(_)));
         a.push_text(body);
         a.status = Status::Done;
+        a.answered = true;
+        a.prompt_line = end.and_then(|end| Self::prompt_line(ed, &line_range(&ed.doc.text, end)));
         self.answers.insert(id.clone(), a);
         let agent = agent.map_or_else(|| self.rule_agent(&id), str::to_owned);
         self.answer_agent.insert(id.clone(), agent);
@@ -648,6 +716,7 @@ impl Asks {
         again.lent = a.lent.clone();
         again.only_card = a.only_card.clone();
         again.edits_first = a.edits_first;
+        again.prompt_line = a.prompt_line.clone();
         self.answers.insert(id.to_owned(), again);
         self.answer_agent.insert(id.to_owned(), self.rule_agent(id));
         self.log.record(&AskEvent::Asked {
