@@ -773,3 +773,33 @@ fn the_edit_menu_and_the_texts_menu_show_the_key() {
     };
     assert_eq!(ask.key_equivalent_shortcut(), Some(&want));
 }
+
+#[test]
+fn the_key_scrolls_a_line_out_of_view_back_first() {
+    let long: String = (0..120).map(|i| format!("Line {i}\n")).collect();
+    let (mut rt, _) = app(&long, claude());
+    rt.on_key = Some(crate::on_key);
+    let page = rect(&rt, PAGE).expect("the page");
+    for (at, away) in [("Line 1\n", 2000.0), ("Line 110", 0.0)] {
+        let at = offset_of(&rt, at);
+        rt.state.notes.open_mut().editor.doc.set_caret(at);
+        settle(&mut rt);
+        rt.update(move |_, tx| tx.scroll_to_instant(PAGE, 0.0, away));
+        settle(&mut rt);
+        let out = on_line(&rt, at).1;
+        assert!(
+            out < page[1] || out > page[1] + page[3],
+            "out of view: {out}"
+        );
+
+        window_key(&mut rt);
+        let line = on_line(&rt, at).1;
+        assert!(
+            line > page[1] && line < page[1] + page[3],
+            "in view again: {line}"
+        );
+        let w = rect(&rt, "agent-window").expect("the window opens");
+        assert!(w[1] > line && w[1] < line + 40.0, "under it: {w:?}, {line}");
+        press(&mut rt, Key::Escape);
+    }
+}
