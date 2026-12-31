@@ -40,6 +40,9 @@
 //! agent, in a thread of its own, through a link [`Asks::named`] starts; `@note` and `@file` go
 //! with it as context.
 //!
+//! A code block can't hold a mark, as it would be code: an answer to a line in one sits right under
+//! the block ([`mark`]).
+//!
 //! This file holds the types the rest share. [`line`] reads the note around an ask, [`asking`]
 //! starts one, [`turns`] has what happens to an answer afterwards (follow-ups, Stop, Keep,
 //! Discard), [`receive`] takes in what the agents send, [`permit`] answers their permission
@@ -55,6 +58,7 @@ mod guard;
 mod launch;
 mod line;
 pub mod link;
+mod mark;
 pub mod permissions;
 mod permit;
 mod receive;
@@ -284,6 +288,8 @@ pub struct Answer {
     /// The agent didn't start or wants a sign-in, so the answer offers its page in Settings,
     /// where it can be fixed and checked.
     pub setup: bool,
+    /// Asking put the answer's mark on a line of its own ([`Mark`]), which goes with it.
+    pub own_line: bool,
 }
 
 impl Answer {
@@ -320,6 +326,7 @@ impl Answer {
             sign_in: Vec::new(),
             signing_in: false,
             setup: false,
+            own_line: false,
         }
     }
 

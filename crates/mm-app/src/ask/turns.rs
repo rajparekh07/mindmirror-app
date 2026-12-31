@@ -7,6 +7,7 @@ use std::ops::Range;
 use mm_acp::PromptBlock;
 
 use super::line::{mention_blocks, tidy_request};
+use super::mark::Mark;
 use super::{
     Action, Answer, AskEvent, AskId, Asks, CardAsk, Lookup, MARK, Mention, PREFIX, Status,
     ThreadId, ToAgent, prompt, without_cards,
@@ -549,6 +550,7 @@ impl Asks {
         let prompt = self.prompt_range(id, ed).filter(|_| done);
         self.stop(id);
         self.cancel_sign_in(id);
+        let r = self.mark_and_line(id, ed, r);
         let back: Vec<(Range<usize>, String)> = self
             .answers
             .get(id)
@@ -627,7 +629,7 @@ impl Asks {
                 && Self::question(ed, &line) == question
                 && self.anchor_on_line(ed, line.start).is_none()
             {
-                found = Some(line.end);
+                found = Some(Mark::of(&ed.doc, &line));
             }
             if line.end >= text.len() {
                 break;
@@ -646,9 +648,8 @@ impl Asks {
         };
         ed.doc.break_history_group();
         ed.doc.undo_group(|d| match found {
-            Some(at) => {
-                d.set_selection(at, at);
-                d.insert_pill(id.clone(), MARK);
+            Some(mark) => {
+                mark.put(d, &id);
             }
             None => {
                 let end = d.text.len();
@@ -670,6 +671,7 @@ impl Asks {
         }
         let prompt = prompt(shown, None, true);
         let mut a = Answer::new(thread, prompt.clone());
+        a.own_line = matches!(found, Some(Mark::Below(_)));
         a.push_text(body);
         a.status = Status::Done;
         a.answered = true;
@@ -710,6 +712,7 @@ impl Asks {
         }
         let (thread, prompt) = (a.thread, a.prompt.clone());
         let mut again = Answer::new(thread, prompt.clone());
+        again.own_line = a.own_line;
         again.lent = a.lent.clone();
         again.only_card = a.only_card.clone();
         again.edits_first = a.edits_first;

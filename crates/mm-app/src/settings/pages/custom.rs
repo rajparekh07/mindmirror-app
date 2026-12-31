@@ -40,7 +40,12 @@ pub fn custom_page(s: &State, c: &Chrome, dark: bool) -> El {
         Some(Found::Ready { .. }) => "It's asked only when you ask it, or make it the default.",
         Some(_) => "",
     };
-    buttons = buttons.child(small(c, "custom-note", note).grow(1.0).min_w(0.0).px(4.0));
+    buttons = buttons.child(
+        small(c, "custom-note", words(note))
+            .grow(1.0)
+            .min_w(0.0)
+            .px(4.0),
+    );
     let test = |next: bool| test_button(c, "test-custom", next, |s, _| s.test_draft());
     let blocked = empty || p.draft.problem();
     buttons =

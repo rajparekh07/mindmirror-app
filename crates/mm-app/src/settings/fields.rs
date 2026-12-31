@@ -11,6 +11,7 @@ use super::known_start::completed;
 use super::view::{BODY, LABEL, LABEL_W, SMALL, button, danger, group};
 use super::wording::shown_name;
 use crate::State;
+use crate::desktop;
 use crate::faces::{DEFAULT_EMOJI, EMOJI, Face, emoji_in};
 use crate::logos;
 use crate::shell::Chrome;
@@ -215,7 +216,10 @@ pub fn view(s: &State, c: &Chrome, dark: bool, whose: Whose, problem: Option<Str
             needs.name,
             needs.line()
         ),
-        None => "The line you'd type in Terminal. Quote a part that has spaces in it.".into(),
+        None => {
+            desktop::words("The line you'd type in Terminal. Quote a part that has spaces in it.")
+                .into_owned()
+        }
     };
     let name_hint = match whose {
         Whose::Draft if f.name.text.trim().is_empty() => {
@@ -280,8 +284,10 @@ pub fn view(s: &State, c: &Chrome, dark: bool, whose: Whose, problem: Option<Str
     let mut card = card.child(environment(c, f, whose).pt(6.0)).child(hint(
         c,
         "env-hint",
-        "For keys or settings it reads when it starts. They're saved unencrypted in \
+        &desktop::words(
+            "For keys or settings it reads when it starts. They're saved unencrypted in \
              mindmirror's settings file on this Mac.",
+        ),
     ));
     let red = danger(dark);
     let problems = [f.command_error.clone(), f.env_error.clone(), problem];

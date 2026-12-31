@@ -849,6 +849,8 @@ mod bridge;
 #[path = "prompt_tests.rs"]
 mod prompt;
 
+#[path = "mark_tests.rs"]
+mod mark;
 #[path = "permission_tests.rs"]
 mod permission;
 

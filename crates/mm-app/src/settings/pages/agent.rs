@@ -86,7 +86,7 @@ fn head(s: &State, c: &Chrome, dark: bool, a: &Agent, name: &str, health: &Healt
     let default = s.prefs.settings().default_agent();
     let (under, control) = if default.is_some_and(|d| d.id == a.id) {
         (
-            "⌘Return in a note asks this one.".to_owned(),
+            words("⌘Return in a note asks this one.").into_owned(),
             row()
                 .key("default")
                 .gap(5.0)
@@ -97,7 +97,7 @@ fn head(s: &State, c: &Chrome, dark: bool, a: &Agent, name: &str, health: &Healt
     } else {
         let now = default.map_or("nothing".into(), |d| shown_name(d.display_name()));
         (
-            format!("⌘Return in a note asks {now} now."),
+            format!("{} in a note asks {now} now.", words("⌘Return")),
             button(c, "make-default", "Make Default", move |s, _| {
                 s.set_default_agent(&id)
             }),
