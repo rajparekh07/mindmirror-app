@@ -223,9 +223,10 @@ shot both 1200x760 board board-dark board-adding board-adding-dark board-offer b
 # a custom one, and the iCloud section in each state.
 shot both 1000x860 settings settings-dark settings-empty settings-agent settings-agent-dark \
   settings-sign-in settings-missing
-shot both 1000x980 settings-agent-own settings-agent-edit settings-failed-dark
-shot both 1000x700 settings-custom settings-custom-ready settings-custom-failed \
-  settings-custom-failed-dark
+shot both 1000x980 settings-agent-own settings-agent-edit settings-failed-dark settings-no-usage \
+  settings-no-usage-dark settings-unfinished settings-unfinished-dark
+shot both 1000x700 settings-custom settings-custom-known settings-custom-testing settings-custom-ready \
+  settings-custom-ready-dark settings-custom-failed settings-custom-failed-dark
 shot both 1000x1200 settings-icloud settings-icloud-dark settings-icloud-synced \
   settings-icloud-signed-out
 # @mentions: the picker under the caret, and an ask that mentions an agent and a note.
@@ -473,7 +474,8 @@ need_match settings-empty '"path": "[^"]*add-agents/add-claude-code"' "no Claude
 # An agent's page: Back, whether it works, its model, effort and access, how it starts, Remove.
 page=settings/agent-scroll/settings-body/agent-page
 for scene in settings-agent settings-agent-dark settings-agent-own settings-agent-edit settings-sign-in \
-  settings-missing settings-failed-dark; do
+  settings-missing settings-failed-dark settings-no-usage settings-no-usage-dark settings-unfinished \
+  settings-unfinished-dark; do
   need "$scene" settings/settings-bar/settings-nav/settings-back $page/agent-head \
     $page/agent-choices/agent-access/settings-pick-access $page/remove-row
 done
@@ -492,17 +494,30 @@ reject settings-agent $page/agent-start/emoji-line "Claude Code offers an emoji"
 need_match settings-sign-in '"path": "[^"]*sign-in-ways/[^"]*sign-in-0"' "no way to sign in"
 need settings-missing $page/agent-head/trouble/trouble-hint
 need settings-failed-dark $page/agent-head/trouble/agent-output $page/agent-fields/agent-command
+for scene in settings-no-usage settings-no-usage-dark; do
+  need "$scene" $page/agent-head/trouble/agent-output $page/agent-start
+done
+for scene in settings-unfinished settings-unfinished-dark; do
+  need_match "$scene" '"path": "[^"]*agent-head/trouble/[^"]*complete-start"' "no way to fix it"
+done
+for scene in settings-agent settings-no-usage settings-missing settings-unfinished; do
+  need_match "$scene" '"path": "[^"]*agent-head/[^"]*test-agent"' "no Test button"
+done
 # A custom agent: nothing to add before a check, Add Agent once it started, Add Anyway if not.
 page=settings/custom-scroll/settings-body/custom-page
-for scene in settings-custom settings-custom-ready settings-custom-failed \
-  settings-custom-failed-dark; do
+for scene in settings-custom settings-custom-known settings-custom-ready settings-custom-ready-dark \
+  settings-custom-failed settings-custom-failed-dark; do
   need "$scene" $page/agent-fields/agent-command $page/agent-fields/agent-name \
-    $page/custom-actions/check-custom
+    $page/custom-actions/test-custom
 done
-reject settings-custom $page/custom-actions/add-checked "an agent nobody checked says it's checked"
-need settings-custom-ready $page/custom-actions/add-checked
+reject settings-custom $page/custom-actions/add-tested "an agent nobody tested says it's tested"
+need settings-custom-testing $page/custom-result $page/custom-actions/stop-custom
+for scene in settings-custom-ready settings-custom-ready-dark; do
+  need "$scene" $page/custom-actions/add-tested
+done
 for scene in settings-custom-failed settings-custom-failed-dark; do
-  need "$scene" $page/custom-result/trouble/agent-output $page/custom-actions/add-anyway
+  need_match "$scene" '"path": "[^"]*custom-result/trouble/[^"]*agent-said"' "no way to its message"
+  need "$scene" $page/custom-actions/add-anyway
 done
 # Settings' iCloud section: ready to sync, synced (the folder in iCloud Drive), and this Mac not
 # signed in (System Settings and Check Again, no Sync).

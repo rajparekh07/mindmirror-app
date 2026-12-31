@@ -15,7 +15,7 @@ macro_rules! line_icon {
 }
 
 line_icon!(
-    /// A ticked circle: ready.
+    /// A ticked circle: ready, or it answered.
     READY,
     "mm-agent-ready",
     r#"<circle cx="8" cy="8" r="6.2" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M5.3 8.2L7.2 10.1L10.8 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#

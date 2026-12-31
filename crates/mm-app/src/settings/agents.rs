@@ -1,4 +1,4 @@
-//! What the settings pages do with agents: adding, removing and checking them, signing in, and
+//! What the settings pages do with agents: adding, removing and testing them, signing in, and
 //! knowing how each one is doing.
 //!
 //! How an agent is doing ([`Health`]) comes from its last [`Check`], or from the last ask it
@@ -12,8 +12,9 @@ use std::path::Path;
 use mm_settings::{Agent, CLAUDE_CODE_ID, words};
 use rune::TextEdit;
 
-use super::check::{Check, Found, SignIn};
+use super::check::{Check, Found, SignIn, Step};
 use super::fields::{Fields, face};
+use super::known_start::{self, Completed, completed};
 use super::launch::{launch_agent, preset, preset_of};
 use super::wording::{one_line, shown_name};
 use crate::State;
@@ -26,6 +27,8 @@ use crate::logos;
 pub enum Health {
     /// Its settings can't start it (no start command, say): why.
     Broken(String),
+    /// Never started this run, and as it is it won't answer: the start command it needs.
+    Incomplete(Completed),
     /// Never started this run. `before`: it opened a session on an earlier one.
     Unknown { before: bool },
     /// What its last check found, or is doing.
@@ -64,8 +67,10 @@ impl super::prefs::Prefs {
         }
         match self.checks.get(&a.id) {
             Some(c) if c.start == Start::of(a) => Health::Found(c.check.found.clone()),
-            _ => Health::Unknown {
-                before: !a.offered.is_empty(),
+            _ if !a.offered.is_empty() => Health::Unknown { before: true },
+            _ => match completed(a) {
+                Some(needs) => Health::Incomplete(needs),
+                None => Health::Unknown { before: false },
             },
         }
     }
@@ -75,6 +80,16 @@ impl super::prefs::Prefs {
         let mut a = Agent::new("", "", "");
         self.draft.write(&mut a);
         a
+    }
+
+    /// Fills in the rest of the start command typed for a custom agent, when it's only the name
+    /// or the program of one mindmirror knows how to start (see [`completed`]).
+    pub(super) fn complete_draft(&mut self) {
+        if let Some(needs) = completed(&self.drafted()) {
+            let focused = self.draft.command.focused;
+            self.draft.command = TextEdit::new(needs.line());
+            self.draft.command.focused = focused;
+        }
     }
 
     /// What the check of the custom agent being added found, unless its fields changed since.
@@ -145,7 +160,7 @@ impl State {
         }
     }
 
-    /// Shows agent `id`'s page. It starts nothing: only Check, Sign In and adding a ready-made
+    /// Shows agent `id`'s page. It starts nothing: only Test, Sign In and adding a ready-made
     /// agent do.
     pub(crate) fn show_agent(&mut self, id: &str) {
         self.prefs.select(Some(id.to_owned()));
@@ -204,8 +219,8 @@ impl State {
     /// sign-in the user started goes on, as they may be in the browser for it.
     pub(super) fn stop_checks(&mut self) {
         let p = &mut self.prefs;
-        p.checks.retain(|_, c| c.check.found != Found::Checking);
-        p.draft_check.take_if(|c| c.check.found == Found::Checking);
+        p.checks.retain(|_, c| !c.check.found.under_way());
+        p.draft_check.take_if(|c| c.check.found.under_way());
         self.stop_unwatched_checks();
     }
 
@@ -232,7 +247,7 @@ impl State {
         self.settings_changed();
         self.show_agent(&id);
         if self.prefs.check_added {
-            self.check_agent(&id);
+            self.check_starts(&id);
         }
     }
 
@@ -267,29 +282,39 @@ impl State {
         }
     }
 
-    /// Checks the agent whose page is open.
-    pub(super) fn check_selected(&mut self) {
+    /// Tests the agent whose page is open: it's started and asked a short question, which uses
+    /// a little of the user's plan. Only ever from a press.
+    pub(super) fn test_selected(&mut self) {
         if let Some(id) = self.prefs.selected.clone() {
-            self.check_agent(&id);
+            self.look_at(&id, true);
         }
     }
 
-    /// Starts agent `id` to see that it works (see [`super::check`]). An older check of it stops.
-    pub(crate) fn check_agent(&mut self, id: &str) {
+    /// Starts agent `id` to see that it does, and asks it nothing.
+    fn check_starts(&mut self, id: &str) {
+        self.look_at(id, false);
+    }
+
+    /// Checks agent `id` (see [`super::check`]). An older check of it stops.
+    fn look_at(&mut self, id: &str, test: bool) {
         self.prefs.commit();
         let Some(a) = self.prefs.settings().agent(id).cloned() else {
             return;
         };
         if a.problem().is_none() {
-            let checked = self.start_check(&a, None);
+            let checked = self.start_check(&a, test, None);
             self.prefs.checks.insert(id.to_owned(), checked);
+            self.prefs.said = false;
         }
     }
 
-    fn start_check(&self, a: &Agent, sign_in: Option<String>) -> Checked {
+    fn start_check(&self, a: &Agent, test: bool, sign_in: Option<String>) -> Checked {
+        let wake = self.prefs.wake.clone();
         let check = match launch_agent(a, self.prefs.root.as_deref()) {
-            Ok(launch) => Check::start(launch, sign_in, self.prefs.wake.clone()),
+            Ok(launch) if test => Check::test(launch, self.asks.pick(&a.id), sign_in, wake),
+            Ok(launch) => Check::start(launch, sign_in, wake),
             Err(why) => Check::done(Found::Failed {
+                step: Step::Start,
                 what: why,
                 log: None,
             }),
@@ -320,7 +345,9 @@ impl State {
         // The agent that offered it has stopped (an ask found out, or the page was closed since):
         // start it again and sign in there.
         if !live {
-            let checked = self.start_check(&a, Some(method.to_owned()));
+            // A test goes on as one.
+            let test = self.prefs.checks.get(id).is_some_and(|c| c.check.test);
+            let checked = self.start_check(&a, test, Some(method.to_owned()));
             self.prefs.checks.insert(id.to_owned(), checked);
         }
     }
@@ -329,15 +356,36 @@ impl State {
     pub(super) fn start_custom_agent(&mut self) {
         self.prefs.commit();
         self.prefs.adding = true;
+        self.prefs.said = false;
     }
 
-    /// Checks the custom agent being added, before it is.
-    pub(super) fn check_draft(&mut self) {
+    /// Tests the custom agent being added, before it is.
+    pub(super) fn test_draft(&mut self) {
+        self.prefs.complete_draft();
         let a = self.prefs.drafted();
         if self.prefs.draft.problem() || a.problem().is_some() {
             return;
         }
-        self.prefs.draft_check = Some(self.start_check(&a, None));
+        self.prefs.draft_check = Some(self.start_check(&a, true, None));
+        self.prefs.said = false;
+    }
+
+    /// Gives the agent whose page is open the start command it needs.
+    pub(super) fn complete_selected(&mut self) {
+        self.prefs.commit();
+        let Some(id) = self.prefs.selected.clone() else {
+            return;
+        };
+        let agents = &mut self.prefs.file.settings.agents;
+        let Some(a) = agents.iter_mut().find(|a| a.id == id) else {
+            return;
+        };
+        if let Some(needs) = completed(a) {
+            a.command = needs.command;
+            a.args = needs.args;
+            self.prefs.fields = Fields::of(a);
+            self.settings_changed();
+        }
     }
 
     pub(super) fn stop_draft_check(&mut self) {
@@ -352,13 +400,14 @@ impl State {
             .is_some_and(|c| c.check.sign_in(method));
         if !live {
             let a = self.prefs.drafted();
-            self.prefs.draft_check = Some(self.start_check(&a, Some(method.to_owned())));
+            self.prefs.draft_check = Some(self.start_check(&a, true, Some(method.to_owned())));
         }
     }
 
-    /// Adds the custom agent typed in, checked or not, and shows its page. Adding it never
+    /// Adds the custom agent typed in, tested or not, and shows its page. Adding it never
     /// starts it.
     pub(super) fn add_draft(&mut self) {
+        self.prefs.complete_draft();
         let mut a = self.prefs.drafted();
         if self.prefs.draft.problem() || a.problem().is_some() {
             return;
@@ -366,7 +415,8 @@ impl State {
         // Read before the fields go: whether the check was of this start command.
         let current = self.prefs.draft_found().is_some();
         if a.name.is_empty() {
-            a.name = self.prefs.free_name(&program_name(&a.command));
+            let name = known_start::name(&a).unwrap_or_else(|| program_name(&a.command));
+            a.name = self.prefs.free_name(&name);
         }
         if a.emoji.is_none() && logos::of(&a).is_none() {
             a.emoji = Some(self.prefs.free_emoji().to_owned());
@@ -409,12 +459,14 @@ impl State {
                 Seen::Worked => Found::Ready {
                     name: None,
                     options: Vec::new(),
+                    answered: None,
                 },
                 Seen::SignIn(methods) => Found::SignIn(SignIn {
                     methods,
                     ..SignIn::default()
                 }),
                 Seen::NotStarted(why) => Found::Failed {
+                    step: Step::Start,
                     what: "It didn't start the last time you asked it.".into(),
                     log: Some(why),
                 },
@@ -476,14 +528,14 @@ pub fn install_hint(a: &Agent, program: &str) -> String {
     match preset_of(a) {
         Some(p) => p.install.to_owned(),
         None if matches!(program, "npx" | "node" | "npm") => {
-            "It comes with Node.js: install that from nodejs.org or with Homebrew, then check \
+            "It comes with Node.js: install that from nodejs.org or with Homebrew, then test \
              again."
                 .into()
         }
         None if program.contains('/') => {
-            "Look for a mistake in the start command, then check again.".into()
+            "Look for a mistake in the start command, then test again.".into()
         }
-        None => "Install it, or put its full path in the start command, then check again.".into(),
+        None => "Install it, or put its full path in the start command, then test again.".into(),
     }
 }
 

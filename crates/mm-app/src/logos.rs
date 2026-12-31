@@ -180,17 +180,43 @@ pub(crate) fn of(a: &Agent) -> Option<&'static str> {
 fn started_by(command: &str, args: &[String]) -> Option<&'static str> {
     let program = program(command);
     if RUNNERS.contains(&program.as_str()) {
-        // The first word that's neither an option nor the runner's own command.
-        let mut words = args.iter().filter(|a| !a.starts_with('-'));
-        let package = words.find(|a| !["dlx", "exec", "x", "run", "tool"].contains(&a.as_str()))?;
-        let package = without_version(package);
+        let package = without_version(&args[package_at(args)?]);
         return find(|k| k.packages.contains(&package));
     }
     find(|k| k.programs.contains(&program.as_str()))
 }
 
+/// Where a runner's arguments name what it runs: the first word that's neither an option nor the
+/// runner's own command.
+fn package_at(args: &[String]) -> Option<usize> {
+    let own = ["dlx", "exec", "x", "run", "tool"];
+    args.iter()
+        .position(|a| !a.starts_with('-') && !own.contains(&a.as_str()))
+}
+
+/// The known agent this starts, when nothing comes after its program or package to make it speak
+/// ACP. The ones named `…-acp` do nothing else, so they need nothing.
+pub(crate) fn started_bare(command: &str, args: &[String]) -> Option<&'static str> {
+    let key = started_by(command, args)?;
+    let name = program(command);
+    let (last, runs) = match RUNNERS.contains(&name.as_str()) {
+        true => {
+            let at = package_at(args)?;
+            (at + 1 == args.len(), without_version(&args[at]).to_owned())
+        }
+        false => (args.is_empty(), name),
+    };
+    (last && !runs.ends_with("-acp")).then_some(key)
+}
+
+/// What every known agent is called here.
+#[cfg(test)]
+pub(crate) fn keys() -> impl Iterator<Item = &'static str> {
+    KNOWN.iter().map(|k| k.key)
+}
+
 /// The program's own name: `/opt/bin/gemini` and `gemini.exe` are both `gemini`.
-fn program(command: &str) -> String {
+pub(crate) fn program(command: &str) -> String {
     let file = command.rsplit(['/', '\\']).next().unwrap_or(command).trim();
     let file = file.to_lowercase();
     let end = [".exe", ".cmd"].iter().find_map(|e| file.strip_suffix(e));

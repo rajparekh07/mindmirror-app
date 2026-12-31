@@ -15,10 +15,8 @@ pub fn agent_page(s: &State, c: &Chrome, dark: bool, a: &Agent) -> El {
         .gap(20.0)
         .child(head(s, c, dark, a, &name, &health));
     // A start command that needs fixing comes right under what's wrong with it.
-    let fix = matches!(
-        health,
-        Health::Broken(_) | Health::Found(Found::Failed { .. } | Found::Missing { .. })
-    );
+    let missing = matches!(health, Health::Found(Found::Missing { .. }));
+    let fix = missing || start_may_be_wrong(&health);
     if fix {
         out = out.child(start(s, c, dark, a, &health));
     }
@@ -34,25 +32,23 @@ pub fn agent_page(s: &State, c: &Chrome, dark: bool, a: &Agent) -> El {
 /// The card on top: how the agent is, what to do about it, and whether it's the default.
 fn head(s: &State, c: &Chrome, dark: bool, a: &Agent, name: &str, health: &Health) -> El {
     let id = a.id.clone();
-    let running = matches!(health, Health::Found(Found::Checking));
+    let running = matches!(health, Health::Found(f) if f.under_way());
     let act = match health {
         Health::Broken(_) => None,
         Health::Found(Found::SignIn(si)) if si.running => None,
-        _ if running => Some(button(c, "stop-check", "Stop", {
+        _ if running => Some(button(c, "stop-test", "Stop", {
             let id = id.clone();
             move |s, _| s.stop_check(&id)
         })),
-        Health::Unknown { .. } => {
-            Some(button(c, "check-agent", "Check", |s, _| s.check_selected()))
-        }
-        Health::Found(Found::Failed { .. } | Found::Missing { .. }) => {
-            Some(primary(c, "check-agent", "Check Again", |s, _| {
-                s.check_selected()
+        _ => {
+            let wrong = matches!(
+                health,
+                Health::Found(Found::Failed { .. } | Found::Missing { .. })
+            );
+            Some(test_button(c, "test-agent", wrong, |s, _| {
+                s.test_selected()
             }))
         }
-        Health::Found(_) => Some(button(c, "check-agent", "Check Again", |s, _| {
-            s.check_selected()
-        })),
     };
     let more = match health {
         Health::Found(Found::Checking) => {
@@ -84,7 +80,7 @@ fn head(s: &State, c: &Chrome, dark: bool, a: &Agent, name: &str, health: &Healt
         top = top.child(act);
     }
     let mut card = group(c).key("agent-head").child(top);
-    if let Some(body) = trouble(c, dark, a, name, health, Whose::Selected) {
+    if let Some(body) = trouble(s, c, dark, a, name, health, Whose::Selected) {
         card = card.child(rule(c)).child(body.px(14.0).py(12.0));
     }
     let default = s.prefs.settings().default_agent();
@@ -224,12 +220,18 @@ fn permissions(s: &State, c: &Chrome, a: &Agent, name: &str) -> El {
         .child(card)
 }
 
+/// What went wrong may come from the start command. One that got as far as being asked is fine.
+fn start_may_be_wrong(health: &Health) -> bool {
+    match health {
+        Health::Broken(_) => true,
+        Health::Found(Found::Failed { step, .. }) => matches!(step, Step::Start | Step::Session),
+        _ => false,
+    }
+}
+
 /// The start command: one quiet line for an agent that starts, its fields when they're wanted.
 fn start(s: &State, c: &Chrome, dark: bool, a: &Agent, health: &Health) -> El {
-    let broken = matches!(
-        health,
-        Health::Broken(_) | Health::Found(Found::Failed { .. })
-    );
+    let broken = start_may_be_wrong(health);
     // The page's head says a missing command already; anything else about it is said here.
     if s.prefs.editing || broken || s.prefs.fields.problem() {
         return fields::view(s, c, dark, Whose::Selected, None);

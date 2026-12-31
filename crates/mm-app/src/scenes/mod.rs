@@ -261,10 +261,27 @@ pub(crate) const ALL: &[Scene] = &[
     ("settings-agent-edit", |s| light(s, settings::editing)),
     ("settings-sign-in", |s| light(s, settings::sign_in)),
     ("settings-missing", |s| light(s, settings::missing)),
+    ("settings-no-usage", |s| light(s, settings::out_of_usage)),
+    ("settings-no-usage-dark", |s| {
+        dark(s, settings::out_of_usage)
+    }),
     ("settings-failed-dark", |s| dark(s, settings::failed)),
+    ("settings-unfinished", |s| light(s, settings::unfinished)),
+    ("settings-unfinished-dark", |s| {
+        dark(s, settings::unfinished)
+    }),
+    ("settings-custom-known", |s| {
+        light(s, settings::custom_known)
+    }),
     ("settings-custom", |s| light(s, settings::custom)),
+    ("settings-custom-testing", |s| {
+        light(s, settings::custom_testing)
+    }),
     ("settings-custom-ready", |s| {
         light(s, settings::custom_ready)
+    }),
+    ("settings-custom-ready-dark", |s| {
+        dark(s, settings::custom_ready)
     }),
     ("settings-custom-failed", |s| {
         light(s, settings::custom_failed)

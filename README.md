@@ -47,6 +47,11 @@ Claude Code is set up on first launch. Settings (mindmirror > Settings…, or �
 and the ones you can add. Adding one checks that it starts and says what to do if it doesn't. Once
 added, it can be the default or be asked with `@` on a line.
 
+**Test**, on an agent's page and where you add one, asks it for a one-word answer and shows a green
+check with how long that took, or what went wrong. It runs only when you press it, because the
+answer uses a little of your plan with the agent. The agent gets none of your notes and none of
+mindmirror's tools, works in an empty folder, and is refused everything it asks permission for.
+
 | Agent | What mindmirror runs | Before the first ask |
 | --- | --- | --- |
 | Claude Code | `npx -y @agentclientprotocol/claude-agent-acp@…` | Node.js. Run `claude` once to sign in. |
@@ -60,11 +65,11 @@ own dependencies the first time it runs.
 In a note, each agent shows as its logo. Rest the pointer on it for the name.
 
 Any other ACP agent works too, including one you wrote: choose Custom Agent and type the line you'd
-use to start it in Terminal, such as `my-agent --acp`. Check starts it and opens a session, without
-sending it anything from your notes. Agents people know, such as Gemini CLI or GitHub Copilot, show
-their own logo. Any other shows an emoji, which you can pick there or later on the agent's page.
-What you put in an agent's Environment, keys included, is saved unencrypted in mindmirror's settings
-file, which only your user account can read.
+use to start it in Terminal, such as `my-agent --acp`. Test it there, or add it without. For an
+agent people know, its name is enough: mindmirror fills in the rest of the start command. Agents
+people know, such as Gemini CLI or GitHub Copilot, show their own logo. Any other shows an emoji,
+which you can pick there or later on the agent's page. What you put in an agent's Environment, keys
+included, is saved unencrypted in mindmirror's settings file, which only your user account can read.
 
 When an agent says you need to sign in and offers a sign-in it runs itself, its page in Settings and
 the answer show a button for it.

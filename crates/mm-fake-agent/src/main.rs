@@ -46,6 +46,8 @@
 //!   the version it read.
 //! - `{"stop": "max_tokens"}`: ends the turn with that stop reason.
 //! - `{"fail": "message"}`: answers the prompt with a JSON-RPC error.
+//! - `{"fail_sign_in": "message"}`: answers the prompt with "sign in first" and that message, as an
+//!   agent that only finds out when it's asked does.
 //! - `{"exit": 3}`: the process exits mid-turn, as a crash would.
 //! - `{"config": true}`: says `[model <id>, effort <id>]`, the session's settings as they are.
 //! - `{"switch_model": "id"}`: the agent changes its own model and says so with a
@@ -80,6 +82,7 @@
 //!
 //! `"sign_in": [{"id": "browser", "name": "Log in"}]` offers those ways to sign in, and answers
 //! `session/new` with "sign in first" until the app calls `authenticate` with one of them. With
+//! `"sign_in_late": true` sessions open without it, for `fail_sign_in` to ask for it later. With
 //! `"sign_in_fails": "message"` that call fails with the message instead.
 //!
 //! `"refuse_session": "message"` answers every `session/new` with that error.
@@ -304,7 +307,8 @@ impl Fake {
             }
             "session/new" => {
                 self.pause("session_ms");
-                if self.script.get("sign_in").is_some() && !self.signed_in {
+                let late = self.script.get("sign_in_late").is_some();
+                if self.script.get("sign_in").is_some() && !late && !self.signed_in {
                     return self.error(id, -32000, "sign in first");
                 }
                 if let Some(why) = self.script.get("refuse_session").and_then(Value::as_str) {
@@ -478,6 +482,7 @@ impl Fake {
                     break;
                 }
                 Step::Fail(message) => return self.error(id, -32603, &message),
+                Step::SignIn(message) => return self.error(id, -32000, &message),
             }
         }
         if self.cancelled(&sid) {
@@ -566,6 +571,10 @@ impl Fake {
             return Step::Stop(reason.into());
         } else if let Some(message) = str_of("fail") {
             return Step::Fail(message.into());
+        } else if let Some(message) = str_of("fail_sign_in") {
+            if !self.signed_in {
+                return Step::SignIn(message.into());
+            }
         } else if step.get("config").is_some() {
             let (model, effort, mode) = self
                 .sessions
@@ -855,6 +864,7 @@ enum Step {
     Go,
     Stop(String),
     Fail(String),
+    SignIn(String),
 }
 
 /// An MCP client over stdio, one call at a time.

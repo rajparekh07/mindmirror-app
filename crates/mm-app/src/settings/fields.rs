@@ -7,6 +7,7 @@ use mm_settings::{Agent, words};
 use rune::{El, TextEdit, Tx, col, icon, row, text, text_input};
 
 use super::icons;
+use super::known_start::completed;
 use super::view::{BODY, LABEL, LABEL_W, SMALL, button, danger, group};
 use super::wording::shown_name;
 use crate::State;
@@ -196,9 +197,25 @@ fn hint(c: &Chrome, key: &'static str, words: &str) -> El {
 /// The card with the fields. `problem` is what else is wrong with the agent, under them.
 pub fn view(s: &State, c: &Chrome, dark: bool, whose: Whose, problem: Option<String>) -> El {
     let f = whose.of(s);
-    let check = move |s: &mut State, _: &mut Tx| match whose {
-        Whose::Selected => s.check_selected(),
-        Whose::Draft => s.check_draft(),
+    // Return goes on to Test, and doesn't press it: a test uses some of the user's plan.
+    let to_test = move |s: &mut State, tx: &mut Tx| match whose {
+        Whose::Selected => tx.focus("test-agent", false),
+        Whose::Draft => {
+            s.prefs.complete_draft();
+            tx.focus("test-custom", false);
+        }
+    };
+    let needs = match whose {
+        Whose::Selected => None,
+        Whose::Draft => completed(&typed(f)),
+    };
+    let command_hint = match needs {
+        Some(needs) => format!(
+            "{} is started with “{}”, so that's filled in for you when you test or add it.",
+            needs.name,
+            needs.line()
+        ),
+        None => "The line you'd type in Terminal. Quote a part that has spaces in it.".into(),
     };
     let name_hint = match whose {
         Whose::Draft if f.name.text.trim().is_empty() => {
@@ -222,16 +239,12 @@ pub fn view(s: &State, c: &Chrome, dark: bool, whose: Whose, problem: Option<Str
                         .label("Start command")
                         .placeholder("my-agent --acp", c.secondary)
                         .on_edit(move |s: &mut State| &mut whose.edit(s).command)
-                        .on_submit(check),
+                        .on_submit(to_test),
                 ),
             )
             .key("agent-command"),
         )
-        .child(hint(
-            c,
-            "command-hint",
-            "The line you'd type in Terminal. Quote a part that has spaces in it.",
-        ))
+        .child(hint(c, "command-hint", &command_hint))
         .child(
             labelled(
                 c,
@@ -291,9 +304,18 @@ fn known_logo(s: &State, whose: Whose) -> Option<&'static str> {
     if whose == Whose::Selected {
         return logos::of(s.prefs.settings().agent(s.prefs.selected.as_deref()?)?);
     }
-    let f = whose.of(s);
+    let a = typed(whose.of(s));
+    // `cursor` is about to be `cursor-agent acp`.
+    match completed(&a) {
+        Some(c) => logos::of(&Agent::new("", "", c.command).args(c.args)),
+        None => logos::of(&a),
+    }
+}
+
+/// The agent the fields start, as far as they can be read.
+fn typed(f: &Fields) -> Agent {
     let line = words::split_command(&f.command.text).unwrap_or_default();
-    logos::of(&Agent::new("", f.name.text.trim(), line.command).args(line.args))
+    Agent::new("", f.name.text.trim(), line.command).args(line.args)
 }
 
 /// What [`emoji_choices`] offers.

@@ -30,6 +30,8 @@ pub struct Prefs {
     /// What's typed about that agent, kept while settings are used for something else.
     pub draft: Fields,
     pub draft_check: Option<Checked>,
+    /// What the agent itself said about its trouble shows, on the page that's open.
+    pub said: bool,
     /// Each agent's last check, by id (see [`super::agents`]).
     pub checks: HashMap<String, Checked>,
     /// Check a ready-made agent as it's added. Only the app itself does: scenes and tests start
@@ -100,6 +102,7 @@ impl Prefs {
             adding: false,
             draft: Fields::default(),
             draft_check: None,
+            said: false,
             checks: HashMap::new(),
             check_added: false,
             wake: None,
@@ -137,6 +140,7 @@ impl Prefs {
         self.fields = agent.map(Fields::of).unwrap_or_default();
         self.selected = agent.map(|a| a.id.clone());
         (self.editing, self.removing, self.adding) = (false, false, false);
+        self.said = false;
     }
 
     /// Writes the fields into the selected agent (see [`Fields::write`]). Returns whether the

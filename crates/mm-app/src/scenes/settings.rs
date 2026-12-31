@@ -8,7 +8,7 @@ use rune::TextEdit;
 use crate::State;
 use crate::ask::permissions::CLAUDE_CODE;
 use crate::ask::{Grant, SignInOption};
-use crate::settings::{Found, SignIn, checked, draft_checked};
+use crate::settings::{Found, SignIn, Step, checked, draft_checked};
 
 /// Settings with Claude Code (the default, always allowed to read and to edit in the notes
 /// folder) and Gemini CLI.
@@ -38,6 +38,7 @@ pub(super) fn settings_checked(s: &mut State) {
     let ready = || Found::Ready {
         name: None,
         options: Vec::new(),
+        answered: None,
     };
     let way = |id: &str, name: &str| SignInOption {
         id: id.into(),
@@ -61,10 +62,32 @@ pub(super) fn no_agents(s: &mut State) {
     s.open_settings();
 }
 
-/// Claude Code's page: ready, with a model, an effort and two rules.
+/// Claude Code's page after a test it passed, with a model, an effort and two rules.
 pub(super) fn ready(s: &mut State) {
     settings_checked(s);
+    checked(s, CLAUDE_CODE, answered(None));
     s.show_agent(CLAUDE_CODE);
+}
+
+fn answered(name: Option<&str>) -> Found {
+    Found::Ready {
+        name: name.map(str::to_owned),
+        options: Vec::new(),
+        answered: Some(std::time::Duration::from_millis(1840)),
+    }
+}
+
+/// Claude Code's page after a test that found no usage left, with what it said.
+pub(super) fn out_of_usage(s: &mut State) {
+    settings_checked(s);
+    s.show_agent(CLAUDE_CODE);
+    let found = Found::Failed {
+        step: Step::Usage,
+        what: "It has no usage left, so it can't answer now.".into(),
+        log: Some("You've hit your limit · resets 3pm".into()),
+    };
+    checked(s, CLAUDE_CODE, found);
+    s.prefs.said = true;
 }
 
 /// The page of an agent the user added that people know: its logo, or an emoji over it.
@@ -104,13 +127,29 @@ pub(super) fn failed(s: &mut State) {
     s.prefs.fields.command = TextEdit::new("my-agent --apc");
     s.prefs.commit();
     checked(s, "gemini-cli", didnt_start());
+    s.prefs.said = true;
 }
 
 fn didnt_start() -> Found {
     Found::Failed {
+        step: Step::Start,
         what: "It closed with code 1.".into(),
         log: Some("error: unknown option '--apc'\nRun my-agent --help to see every option.".into()),
     }
+}
+
+/// The page of an agent people know, added with only its program: what's missing, and the fix.
+pub(super) fn unfinished(s: &mut State) {
+    settings_checked(s);
+    let cursor = mm_settings::Agent::new("cursor", "Cursor", "cursor-agent");
+    s.prefs.file.settings.agents.push(cursor);
+    s.show_agent("cursor");
+}
+
+/// The page that adds a custom agent, with only the name of one people know typed in.
+pub(super) fn custom_known(s: &mut State) {
+    custom(s);
+    s.prefs.draft.command = TextEdit::new("cursor");
 }
 
 /// The page that adds a custom agent, empty.
@@ -119,16 +158,19 @@ pub(super) fn custom(s: &mut State) {
     s.prefs.adding = true;
 }
 
-/// The same with a start command that works, and the name the agent gave.
+/// The same with a start command being tested: it was asked, and hasn't answered yet.
+pub(super) fn custom_testing(s: &mut State) {
+    custom(s);
+    s.prefs.draft.command = TextEdit::new("my-agent --acp");
+    draft_checked(s, Found::Asking);
+}
+
+/// The same once it answered, with the name the agent gave.
 pub(super) fn custom_ready(s: &mut State) {
     custom(s);
     s.prefs.draft.command = TextEdit::new("my-agent --acp");
     s.prefs.draft.name = TextEdit::new("My Agent");
-    let found = Found::Ready {
-        name: Some("My Agent".into()),
-        options: Vec::new(),
-    };
-    draft_checked(s, found);
+    draft_checked(s, answered(Some("My Agent")));
 }
 
 /// The same with a mistake in the start command.

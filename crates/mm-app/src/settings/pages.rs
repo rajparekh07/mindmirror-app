@@ -2,13 +2,17 @@
 //! ones to add) and the parts the pages share. [`agent`] is an agent's own page and [`custom`] the
 //! page that adds a custom one.
 
+use std::borrow::Cow;
+use std::time::Duration;
+
 use mm_settings::Agent;
 use rune::{Color, El, Icon, Tx, col, icon, row, text};
 
 use super::agents::{Health, install_hint};
-use super::check::{Found, SignIn};
+use super::check::{Found, SignIn, Step};
 use super::fields::{self, Whose, face};
 use super::icons;
+use super::known_start::{Completed, completed};
 use super::launch::preset_of;
 use super::view::{
     BODY, BUTTON, HEADING, SMALL, TITLE, button, button_in, danger, group, hairline, section,
@@ -56,25 +60,53 @@ struct Status {
     tint: Color,
     /// The words are in the icon's colour: something needs the user.
     loud: bool,
-    words: &'static str,
+    words: Cow<'static, str>,
 }
 
 fn status(health: &Health, c: &Chrome, dark: bool) -> Status {
     let t = Tones::new(dark);
     let (icon, tint, loud, words) = match health {
         Health::Broken(_) => (&icons::ATTENTION, t.ask, true, "Needs a start command"),
+        Health::Incomplete(_) => (
+            &icons::ATTENTION,
+            t.ask,
+            true,
+            "Start command isn't complete",
+        ),
         Health::Unknown { before: true } => (&icons::READY, c.secondary, false, "Worked last time"),
         Health::Unknown { before: false } => {
-            (&icons::UNKNOWN, c.secondary, false, "Not checked yet")
+            (&icons::UNKNOWN, c.secondary, false, "Not tested yet")
         }
         Health::Found(found) => match found {
-            Found::Checking => (&icons::UNKNOWN, c.secondary, false, "Checking…"),
+            Found::Checking => (&icons::UNKNOWN, c.secondary, false, "Starting…"),
+            Found::Asking => (
+                &icons::UNKNOWN,
+                c.secondary,
+                false,
+                "Waiting for its answer…",
+            ),
             Found::Ready { .. } => (&icons::READY, t.good, false, "Ready"),
             Found::SignIn(s) if s.running => (&icons::ATTENTION, t.ask, true, "Signing in…"),
             Found::SignIn(_) => (&icons::ATTENTION, t.ask, true, "Needs you to sign in"),
             Found::Missing { .. } => (&icons::FAILED, t.bad, true, "Not installed"),
-            Found::Failed { .. } => (&icons::FAILED, t.bad, true, "Didn't start"),
+            Found::Failed { step, .. } => {
+                let words = match step {
+                    Step::Start => "Didn't start",
+                    Step::Session => "Couldn't get ready",
+                    Step::Answer => "Didn't answer",
+                    Step::Time => "Didn't answer in time",
+                    Step::Usage => "Out of usage",
+                };
+                (&icons::FAILED, t.bad, true, words)
+            }
         },
+    };
+    let words = match health {
+        Health::Found(Found::Ready {
+            answered: Some(took),
+            ..
+        }) => format!("Answered in {}", seconds(*took)).into(),
+        _ => words.into(),
     };
     Status {
         icon,
@@ -83,6 +115,30 @@ fn status(health: &Health, c: &Chrome, dark: bool) -> Status {
         words,
     }
 }
+
+/// "0.8 s", "12 s".
+fn seconds(took: Duration) -> String {
+    // Rounded first, so 9.96 is "10 s".
+    let tenths = (took.as_secs_f64() * 10.0).round().max(1.0);
+    if tenths < 100.0 {
+        format!("{:.1} s", tenths / 10.0)
+    } else {
+        format!("{:.0} s", took.as_secs_f64())
+    }
+}
+
+/// Test, wherever it stands: the same words and the same hint. `next`: it's the thing to do now.
+fn test_button(c: &Chrome, key: &str, next: bool, f: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+    let button = if next {
+        primary(c, key, "Test", f)
+    } else {
+        button(c, key, "Test", f)
+    };
+    button.help(TEST_HINT)
+}
+
+const TEST_HINT: &str = "Test: asks the agent for a one-word answer. It uses a little of your plan \
+                         with it.";
 
 /// The status as a line: its icon, its words, then `more` in grey.
 fn status_line(st: &Status, more: Option<String>, c: &Chrome) -> El {
@@ -93,11 +149,11 @@ fn status_line(st: &Status, more: Option<String>, c: &Chrome) -> El {
         .center_y()
         .min_w(0.0)
         .child(icon(st.icon, 14.0).color(st.tint).a11y_hidden())
-        .child(
-            text(st.words)
-                .font(SMALL)
-                .color(if st.loud { st.tint } else { c.secondary }),
-        );
+        .child(text(st.words.clone()).font(SMALL).color(if st.loud {
+            st.tint
+        } else {
+            c.secondary
+        }));
     if let Some(more) = more {
         out = out.child(
             text(format!("·  {more}"))

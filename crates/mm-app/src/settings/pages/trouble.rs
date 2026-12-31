@@ -5,6 +5,7 @@ use super::*;
 
 /// What's wrong and what to do about it. `None` when there's nothing to say.
 pub(super) fn trouble(
+    s: &State,
     c: &Chrome,
     dark: bool,
     a: &Agent,
@@ -23,8 +24,15 @@ pub(super) fn trouble(
     };
     match health {
         Health::Broken(why) => Some(out.child(says(why.clone()))),
-        Health::Unknown { .. } | Health::Found(Found::Checking | Found::Ready { .. }) => None,
-        Health::Found(Found::SignIn(si)) => Some(sign_in(c, dark, a, name, si, whose)),
+        Health::Incomplete(needs) => Some(out.child(says(needed(needs))).child(complete(c, needs))),
+        Health::Unknown { .. }
+        | Health::Found(Found::Checking | Found::Asking | Found::Ready { .. }) => None,
+        Health::Found(Found::SignIn(si)) => Some(sign_in(s, c, dark, a, name, si, whose)),
+        Health::Found(Found::Missing { program }) if completed(a).is_some() => {
+            let needs = completed(a)?;
+            let what = format!("mindmirror couldn't find “{program}”. {}", needed(&needs));
+            Some(out.child(says(what)).child(complete(c, &needs)))
+        }
         Health::Found(Found::Missing { program }) => Some(
             out.child(says(format!("mindmirror couldn't find “{program}”.")))
                 .child(small(
@@ -37,18 +45,82 @@ pub(super) fn trouble(
                     ),
                 )),
         ),
-        Health::Found(Found::Failed { what, log }) => {
-            let mut out = out.child(says(what.clone()));
+        Health::Found(Found::Failed { step, what, log }) => {
+            // The likeliest reason by far: it was started as a terminal program.
+            if let Some(needs) = completed(a) {
+                let out = out
+                    .child(says(what.clone()))
+                    .child(small(c, "trouble-hint", needed(&needs)))
+                    .child(complete(c, &needs));
+                return Some(match log {
+                    Some(log) => out.child(output(s, c, log)),
+                    None => out,
+                });
+            }
+            let next = match step {
+                Step::Start => {
+                    "Look for a mistake in the start command, or run it in Terminal to see more. \
+                     Then test again."
+                }
+                Step::Session => {
+                    "Run it once in Terminal to see if it needs something first, then test again."
+                }
+                Step::Answer => {
+                    "Ask it something in Terminal to see if it answers there, then test again."
+                }
+                Step::Time => {
+                    "Test again in a moment. If it keeps happening, run it in Terminal to see \
+                     what it's waiting for."
+                }
+                Step::Usage if whose == Whose::Draft => {
+                    "Wait until your plan's limit resets, then test again. You can add it now all \
+                     the same."
+                }
+                Step::Usage => {
+                    "Wait until your plan's limit resets, or pick another model below, then test \
+                     again. You can also ask another agent with @."
+                }
+            };
+            let mut out = out
+                .child(says(what.clone()))
+                .child(small(c, "trouble-hint", next));
             if let Some(log) = log {
-                out = out.child(output(c, log));
+                out = out.child(output(s, c, log));
             }
             Some(out)
         }
     }
 }
 
-/// The last lines an agent printed, with Copy.
-pub(super) fn output(c: &Chrome, log: &str) -> El {
+fn needed(c: &Completed) -> String {
+    format!(
+        "{} answers here only when it's started with “{}”.",
+        c.name,
+        c.line()
+    )
+}
+
+/// Gives a known agent the start command it needs.
+fn complete(c: &Chrome, needs: &Completed) -> El {
+    row().child(
+        primary(c, "complete-start", "Fix Start Command", |s, tx| {
+            s.complete_selected();
+            tx.focus("test-agent", false);
+        })
+        .help(format!("Makes it {}", needs.line())),
+    )
+}
+
+/// What the agent itself said, a press away, with Copy.
+pub(super) fn output(s: &State, c: &Chrome, log: &str) -> El {
+    let toggle = |label: &str, show: bool| {
+        button(c, "agent-said", label, move |s: &mut State, _| {
+            s.prefs.said = show
+        })
+    };
+    if !s.prefs.said {
+        return row().child(toggle("Show Its Message", true));
+    }
     let copied = log.to_owned();
     col()
         .key("agent-output")
@@ -57,6 +129,7 @@ pub(super) fn output(c: &Chrome, log: &str) -> El {
         .child(
             row()
                 .w_full()
+                .gap(8.0)
                 .center_y()
                 .child(
                     text("The last thing it said")
@@ -66,7 +139,8 @@ pub(super) fn output(c: &Chrome, log: &str) -> El {
                 )
                 .child(button(c, "copy-output", "Copy", move |_, tx| {
                     tx.copy(copied.clone())
-                })),
+                }))
+                .child(toggle("Hide", false)),
         )
         .child(
             row()
@@ -87,6 +161,7 @@ pub(super) fn output(c: &Chrome, log: &str) -> El {
 }
 
 pub(super) fn sign_in(
+    s: &State,
     c: &Chrome,
     dark: bool,
     a: &Agent,
@@ -114,11 +189,11 @@ pub(super) fn sign_in(
             })));
     }
     let words = if !si.methods.is_empty() {
-        format!("Pick how you want to sign in. {name} does the rest, then mindmirror checks again.")
+        format!("Pick how you want to sign in. {name} does the rest, and this page follows along.")
     } else if let Some(p) = preset_of(a) {
         p.sign_in.to_owned()
     } else {
-        "Sign in to it the way its maker says, often by running it once in Terminal, then check \
+        "Sign in to it the way its maker says, often by running it once in Terminal, then test \
          again."
             .into()
     };
@@ -140,8 +215,12 @@ pub(super) fn sign_in(
                 .wrap(),
         );
     }
+    let said = si.said.as_ref().map(|said| output(s, c, said));
     if si.methods.is_empty() {
-        return out;
+        return match said {
+            Some(said) => out.child(said),
+            None => out,
+        };
     }
     let mut ways = row().flex_wrap().gap(8.0).items_center();
     for (i, m) in si.methods.iter().enumerate() {
@@ -158,5 +237,9 @@ pub(super) fn sign_in(
             button(c, key, &label, press)
         });
     }
-    out.child(ways)
+    out = out.child(ways);
+    match said {
+        Some(said) => out.child(said),
+        None => out,
+    }
 }

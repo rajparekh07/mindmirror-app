@@ -1030,15 +1030,28 @@ async fn release(ctx: Arc<Ctx>, thread: ThreadId) {
 /// How long the agent gets to answer one setting of a [`Pick`] before the turn goes on without it.
 pub const PICK_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Sets the user's [`Pick`] on `session` where it differs from what the session has and the
-/// agent offers it: the model first, then the effort among the efforts of that model. True when
-/// anything changed. A setting the agent refuses is left as it is; the turn still runs.
+/// [`set_pick`] for a turn, with the pick as it is now.
 async fn apply_pick(
     ctx: &Arc<Ctx>,
     conn: &Arc<AcpConnection>,
     session: &SessionId,
 ) -> Result<bool, AskError> {
     let pick = lock(&ctx.shared).pick.clone();
+    set_pick(conn, session, &pick).await.map_err(|e| {
+        forget(ctx, conn);
+        start_error(e)
+    })
+}
+
+/// Sets the user's [`Pick`] on `session` where it differs from what the session has and the
+/// agent offers it: the model first, then the effort among the efforts of that model. True when
+/// anything changed. A setting the agent refuses is left as it is; the turn still runs. Fails
+/// only when the agent is gone.
+pub(crate) async fn set_pick(
+    conn: &AcpConnection,
+    session: &SessionId,
+    pick: &Pick,
+) -> mm_acp::Result<bool> {
     let mut options = conn.options(session);
     let mut changed = false;
     for kind in [OptionKind::Model, OptionKind::Effort, OptionKind::Mode] {
@@ -1065,15 +1078,25 @@ async fn apply_pick(
                 options = now;
                 changed = true;
             }
-            Err(mm_acp::Error::Closed) => {
-                forget(ctx, conn);
-                return Err(start_error(mm_acp::Error::Closed));
-            }
+            Err(mm_acp::Error::Closed) => return Err(mm_acp::Error::Closed),
             // Refused: the turn runs with what the agent has.
             Err(_) => {}
         }
     }
     Ok(changed)
+}
+
+/// What to tell the user about an agent that stays in `mode` (see [`unasking_mode`]). `again` is
+/// how they try once more: "Ask" or "Test".
+pub(crate) fn unasking_words(mode: &str, again: &str) -> String {
+    format!(
+        "The agent stayed in its “{mode}” mode, where it doesn't ask before it acts, so \
+         mindmirror can't keep it away from its own settings and rules. {again} again; if it \
+         keeps happening, start the agent in a mode that asks first: for Claude Code, \
+         `permissions.defaultMode` in ~/.claude/settings.json; for Codex, \
+         `approval_policy` in ~/.codex/config.toml; for another agent, its own setting \
+         for the mode it starts in."
+    )
 }
 
 /// One asked turn, from starting the agent to the end of the turn.
@@ -1164,14 +1187,7 @@ async fn turn(ctx: Arc<Ctx>, ask: AskId, thread: ThreadId, prompt: Vec<PromptBlo
             thread,
             options: conn.options(&session),
         });
-        return fail(AskError::Agent(format!(
-            "The agent stayed in its “{mode}” mode, where it doesn't ask before it acts, so \
-             mindmirror can't keep it away from its own settings and rules. Ask again; if it \
-             keeps happening, start the agent in a mode that asks first: for Claude Code, \
-             `permissions.defaultMode` in ~/.claude/settings.json; for Codex, \
-             `approval_policy` in ~/.codex/config.toml; for another agent, its own setting \
-             for the mode it starts in."
-        )));
+        return fail(AskError::Agent(unasking_words(&mode, "Ask")));
     }
     let prompt = if fallback.is_empty() {
         prompt
