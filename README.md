@@ -4,6 +4,8 @@ A minimal notes editor with agents built in. You type in a clean page, ask an ag
 with Cmd+Return, and the answer (text or a small UI the agent builds) lands right under it. Agents
 connect over ACP (Agent Client Protocol); the UI they build is a subset of A2UI, drawn with Rune.
 
+Shift+Cmd+Return opens a small window to ask from anywhere in the app.
+
 mindmirror runs on Macs with Apple silicon. Its checks also run on Linux, without a display.
 
 ## Build and run
