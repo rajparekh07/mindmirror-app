@@ -185,6 +185,8 @@ shot_as both - light empty-light
 shot_as both - dark empty-dark
 # The setup guide a new install opens on, and the same on a Linux desktop.
 shot both - guide guide-dark linux linux-dark
+# Settings there: no Homebrew, and a PC's keys.
+shot both 1000x860 linux-settings-missing
 # A note in every v1 format (headings, lists, tasks, marks, code block).
 shot both 1000x980 sample sample-dark
 # The formatting toolbar over a note with a quote, underline and strikethrough: glass, and solid
@@ -304,6 +306,8 @@ done
 need_key linux /app-menu
 need_key linux-dark /app-menu
 reject_key guide /app-menu
+reject_match linux-settings-missing 'Homebrew|Terminal|⌘' \
+  "the Linux settings name something only a Mac has"
 
 for scene in sample sample-dark; do
   need "$scene" window/main/page-scroll/page/note

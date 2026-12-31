@@ -90,6 +90,10 @@ pub(crate) const ALL: &[Scene] = &[
         crate::desktop::show_linux();
         dark(s, notes::guide)
     }),
+    ("linux-settings-missing", |s| {
+        crate::desktop::show_linux();
+        light(s, settings::missing)
+    }),
     ("sample", |s| light(s, |s| note(s, crate::SAMPLE))),
     ("sample-dark", |s| dark(s, |s| note(s, crate::SAMPLE))),
     ("formats", |s| light(s, |s| note(s, notes::FORMATS))),
