@@ -228,6 +228,11 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
 }
 
 fn draw(components: Value, data: Value) -> Runtime<S> {
+    draw_at(720.0, components, data)
+}
+
+/// [`draw`] in a window this wide.
+fn draw_at(width: f32, components: Value, data: Value) -> Runtime<S> {
     let mut ui = UiState::new(Limits::default());
     let p = parse(json!({"version": "1.0", "createSurface": {
         "surfaceId": "t", "components": components, "dataModel": data
@@ -236,7 +241,7 @@ fn draw(components: Value, data: Value) -> Runtime<S> {
     let mut rt = Runtime::new(
         S { ui },
         view,
-        (720.0, 900.0),
+        (width, 900.0),
         Env {
             system_dark: false,
             scale: 2.0,
@@ -456,7 +461,55 @@ fn wide(widths: &[Option<f64>]) -> Value {
     )
 }
 
-/// Where each cell of row `r` is, left to right.
+/// Where every cell is, as `[left, right]`, a row at a time: the boxes the text sits in.
+fn drawn_cells(rt: &Runtime<S>) -> Vec<Vec<[f32; 2]>> {
+    fn rows(v: &Value, out: &mut Vec<Vec<[f32; 2]>>) {
+        let role = |v: &Value| v["role"].as_str().unwrap_or("").to_owned();
+        let children = v["children"].as_array().map_or(&[][..], Vec::as_slice);
+        let cells: Vec<[f32; 2]> = children
+            .iter()
+            .filter(|c| matches!(role(c).as_str(), "cell" | "column-header"))
+            .map(|c| {
+                let at = |i: usize| c["bounds"][i].as_f64().expect("a cell has bounds") as f32;
+                [at(0), at(0) + at(2)]
+            })
+            .collect();
+        if !cells.is_empty() {
+            out.push(cells);
+        }
+        for c in children {
+            rows(c, out);
+        }
+    }
+    let mut out = Vec::new();
+    let tree = serde_json::from_str(&rt.accessibility_json().to_string()).unwrap();
+    rows(&tree, &mut out);
+    assert!(!out.is_empty(), "{tree}");
+    out
+}
+
+/// Every row's cells sit side by side, fill the table to its end and no further, and end where
+/// the edges to drag are.
+fn holds_together(rt: &Runtime<S>) {
+    let frame = rt.presented(GRID).unwrap().0;
+    let edges = cells_of(rt, 0);
+    for row in drawn_cells(rt) {
+        assert_eq!(row.len(), edges.len());
+        for (cell, edge) in row.iter().zip(&edges) {
+            assert!(
+                (cell[0] - edge[0]).abs() < 1.1 && (cell[1] - edge[0] - edge[2]).abs() < 1.1,
+                "{row:?} and {edges:?}"
+            );
+        }
+        let end = row.last().unwrap()[1];
+        assert!(
+            (end - frame[0] - frame[2]).abs() < 2.1,
+            "{end} in {frame:?}"
+        );
+    }
+}
+
+/// Where each column is, by the strip of its edges, over row `r`.
 fn cells_of<P: 'static>(rt: &Runtime<P>, r: usize) -> Vec<[f32; 4]> {
     (0..)
         .map_while(|c| rt.presented(&format!("{GRID}/edges/c{c}")))
@@ -532,6 +585,7 @@ fn set_widths_are_shares_of_the_table() {
             json!({}),
         );
         near(&shares(&rt), &[20.0, 50.0, 30.0]);
+        holds_together(&rt);
     }
 }
 
@@ -544,6 +598,7 @@ fn columns_without_a_width_share_the_rest_and_never_disappear() {
         json!({}),
     );
     near(&shares(&one), &[60.0, 20.0, 20.0]);
+    holds_together(&one);
     let all = draw(
         json!([table(
             json!({"columns": wide(&[Some(100.0), None, None]), "rows": [["a", "b", "c"]]})
@@ -594,6 +649,7 @@ fn many_columns_or_long_words_stay_inside_the_table() {
             "{last:?} in {frame:?}"
         );
         assert!(cells.iter().all(|c| c[2] > 20.0), "{cells:?}");
+        holds_together(&rt);
     }
 }
 
@@ -604,6 +660,46 @@ fn three() -> Runtime<S> {
         )]),
         json!({}),
     )
+}
+
+#[test]
+fn a_width_too_small_for_a_cell_gets_room_from_the_wide_ones() {
+    for widths in [
+        vec![Some(1.0), Some(98.0), Some(1.0)],
+        vec![Some(1.0), Some(100.0), None],
+        vec![Some(1.0), None],
+        vec![Some(1.0); MAX_TABLE_COLUMNS],
+    ] {
+        let row = vec!["some words"; widths.len()];
+        for window in [720.0, 236.0] {
+            let rt = draw_at(
+                window,
+                json!([table(json!({"columns": wide(&widths), "rows": [row]}))]),
+                json!({}),
+            );
+            holds_together(&rt);
+            assert!(cells_of(&rt, 0).iter().all(|c| c[2] > 12.0));
+        }
+    }
+}
+
+#[test]
+fn a_column_an_agent_adds_beside_dragged_ones_gives_way_enough() {
+    let mut rt = three();
+    drag(&mut rt, 0, 60.0);
+    holds_together(&rt);
+    let mut columns: Vec<Option<f64>> = saved(&rt);
+    columns.push(None);
+    for word in ["OK", "Groceries", "Something longer to say"] {
+        let p = parse(
+            json!({"version": "1.0", "updateComponents": {"surfaceId": "t", "components": [
+            table(json!({"columns": wide(&columns), "rows": [["a", "b", "c", word]]}))]}}),
+        );
+        rt.state.ui.edit("t", &p).unwrap();
+        rt.invalidate();
+        settle(&mut rt);
+        holds_together(&rt);
+    }
 }
 
 #[test]

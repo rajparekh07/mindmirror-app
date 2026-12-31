@@ -4,7 +4,7 @@
 use rune::{Color, El, TextStyle, col, row, text};
 
 use super::look::{BODY, CAPTION};
-use super::widths::{CELL_PAD, ColumnSize, Resize, column_sizes};
+use super::widths::{CELL_PAD, ColumnSize, Resize, cell_pad, column_sizes};
 use crate::eval::{Scope, lookup};
 use crate::table::{Cell, CellAlign, MAX_TABLE_ROWS, Table, TableRows, clip};
 
@@ -21,6 +21,8 @@ pub struct GridLook {
     /// The frame and the lines between rows and columns.
     pub line: Color,
     pub zoom: f32,
+    /// The space at each side of a cell's text ([`super::widths::cell_pad`]), at actual size.
+    pub pad: f32,
 }
 
 impl GridLook {
@@ -37,6 +39,7 @@ impl GridLook {
             } else {
                 1.0
             },
+            pad: CELL_PAD,
         }
     }
 
@@ -57,7 +60,7 @@ impl GridLook {
 pub fn grid_cell(content: El, size: ColumnSize, align: CellAlign, look: &GridLook) -> El {
     let c = size
         .size(row().role("cell"), look.zoom)
-        .px(look.z(CELL_PAD))
+        .px(look.z(look.pad))
         .py(look.z(6.0))
         .items_center();
     let c = match align {
@@ -153,6 +156,10 @@ pub(super) fn table<S: 'static>(
     resize: &Resize<S>,
 ) -> Option<El> {
     let cols = t.columns.len().max(1);
+    let look = &GridLook {
+        pad: cell_pad(cols, room),
+        ..*look
+    };
     let left = cells.get();
     // Rows that fit what's left of the budget, after the header.
     let fit = (left.saturating_sub(cols) / cols).min(MAX_TABLE_ROWS);

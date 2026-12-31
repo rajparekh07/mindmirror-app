@@ -10,7 +10,7 @@ use super::state::{InstanceKey, UiState};
 use super::table::GridLook;
 use crate::table::{MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH, Table};
 
-/// The space a cell keeps at each side of its text, in points at actual size.
+/// The space a cell keeps at each side of its text, in points at actual size, when there's room.
 pub const CELL_PAD: f32 = 10.0;
 /// The most room one column's text asks for; longer text wraps.
 const MAX_NATURAL: f32 = 360.0;
@@ -22,7 +22,7 @@ const MIN_NATURAL: f32 = 44.0;
 const KEPT_SHARE: f32 = 0.06;
 /// Characters of a cell looked at to size its column.
 const LOOKED_AT: usize = 120;
-/// The narrowest the user can drag a column, in points at actual size.
+/// The narrowest the user can drag a column, and a set width is drawn, in points at actual size.
 const MIN_DRAGGED: f32 = 32.0;
 /// How wide a column edge's grab area is.
 const HANDLE_W: f32 = 9.0;
@@ -53,8 +53,9 @@ impl ColumnSize {
                 .grow(natural)
                 .flex_basis(natural * zoom)
                 // A long column gives way well before a short one, so a date or an amount
-                // stays on one line beside a description that wraps anyway.
-                .shrink_by((natural / 100.0).powi(2))
+                // stays on one line beside a description that wraps anyway. Never under 1: less
+                // than 1 in all gives back only a part of what's too much.
+                .shrink_by((natural / MIN_NATURAL).max(1.0).powi(2))
                 .min_w_frac(least),
         }
     }
@@ -93,13 +94,54 @@ fn text_width(s: &str) -> (f32, f32) {
     (line, longest)
 }
 
+/// The space each cell of a table keeps at each side of its text, in points at actual size: less
+/// than [`CELL_PAD`] when `columns` are crowded into `room`, so the space alone never makes a row
+/// wider than its table.
+pub fn cell_pad(columns: usize, room: f32) -> f32 {
+    (room_or_one(room) / columns.max(1) as f32 / 5.0).min(CELL_PAD)
+}
+
+fn room_or_one(room: f32) -> f32 {
+    if room.is_finite() { room.max(1.0) } else { 1.0 }
+}
+
+/// Brings each of `widths` up to its `floors`, taking what that needs from the wider ones in
+/// proportion, so they still add up to `total`. The floors must fit in `total`.
+pub fn with_floors(widths: &mut [f32], floors: &[f32], total: f32) {
+    let mut held = vec![false; widths.len()];
+    // Each round holds at least one more column at its floor, or is the last.
+    for _ in 0..widths.len() {
+        let sum = |held: &[bool], on: bool, of: &[f32]| -> f32 {
+            let kept = held.iter().zip(of).filter(|(h, _)| **h == on);
+            kept.map(|(_, w)| w).sum()
+        };
+        let left = (total - sum(&held, true, widths)).max(0.0);
+        let scale = left / sum(&held, false, widths).max(f32::MIN_POSITIVE);
+        let mut again = false;
+        for ((w, floor), held) in widths.iter_mut().zip(floors).zip(&mut held) {
+            if *held {
+                continue;
+            }
+            *w *= scale;
+            if *w < *floor {
+                *w = *floor;
+                *held = true;
+                again = true;
+            }
+        }
+        if !again {
+            break;
+        }
+    }
+}
+
 /// The size of each of a table's columns. `set` holds the widths someone set, in percent of the
 /// table, `texts` every cell's text with its column, and `room` about how wide the table is, in
 /// points at actual size.
 ///
 /// The table always fills its place and never runs past it. When every column has a width they
 /// are taken in proportion; otherwise columns without one share what's left, each with a little
-/// room kept for it.
+/// room kept for it. A width too small to hold a cell gets what it needs from the wide ones.
 pub fn column_sizes<'a>(
     set: &[Option<f64>],
     texts: impl IntoIterator<Item = (usize, &'a str)>,
@@ -113,38 +155,48 @@ pub fn column_sizes<'a>(
             *word = word.max(w);
         }
     }
+    let room = room_or_one(room);
     let share = |w: &Option<f64>| {
         w.filter(|w| w.is_finite() && *w > 0.0)
             .map(|w| w as f32 / 100.0)
     };
-    let total: f32 = set.iter().filter_map(share).sum();
-    let open = set.iter().filter(|w| share(w).is_none()).count();
-    // What the set columns take between them: all of it when no other column is left.
+    let mut shares: Vec<f32> = set.iter().filter_map(share).collect();
+    let open = set.len() - shares.len();
+    // What the set columns take between them: all of it when no other column is left, else what
+    // they ask for, as long as both kinds keep enough.
     let taken = if open == 0 {
         1.0
+    } else if shares.is_empty() {
+        0.0
     } else {
-        total.min(1.0 - (KEPT_SHARE * open as f32).min(0.5))
+        let most = 1.0 - (KEPT_SHARE.max(MIN_NATURAL / room) * open as f32).min(0.5);
+        let least = (MIN_DRAGGED / room * shares.len() as f32).min(most);
+        shares.iter().sum::<f32>().clamp(least, most)
     };
-    let scale = if total > 0.0 { taken / total } else { 1.0 };
+    let floor = (MIN_DRAGGED / room).min(taken / shares.len().max(1) as f32);
+    let floors = vec![floor; shares.len()];
+    with_floors(&mut shares, &floors, taken);
+
     let pad = 2.0 * CELL_PAD + 1.0;
-    let room = if room.is_finite() { room.max(1.0) } else { 1.0 };
     let least = |word: f32| ((word.min(MAX_WORD) + pad).max(MIN_NATURAL)) / room;
-    let least_total: f32 = set
-        .iter()
-        .zip(&asked)
-        .filter(|(w, _)| share(w).is_none())
-        .map(|(_, (_, word))| least(*word))
-        .sum();
-    let fit = ((1.0 - taken) / least_total.max(f32::MIN_POSITIVE)).min(1.0);
+    let words = set.iter().zip(&asked).filter(|(w, _)| share(w).is_none());
+    let crowded = words.map(|(_, (_, word))| least(*word)).sum::<f32>() > 1.0 - taken;
+    let mut shares = shares.into_iter();
     set.iter()
         .zip(asked)
-        .map(|(w, (line, word))| match share(w) {
-            Some(s) => ColumnSize::Set(s * scale),
-            None => ColumnSize::Auto {
-                natural: (line.min(MAX_NATURAL) + pad).max(MIN_NATURAL),
-                least: least(word) * fit,
+        .map(
+            |(w, (line, word))| match share(w).and_then(|_| shares.next()) {
+                Some(s) => ColumnSize::Set(s),
+                None => ColumnSize::Auto {
+                    natural: (line.min(MAX_NATURAL) + pad).max(MIN_NATURAL),
+                    least: if crowded {
+                        (1.0 - taken) / open as f32
+                    } else {
+                        least(word)
+                    },
+                },
             },
-        })
+        )
         .collect()
 }
 

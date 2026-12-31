@@ -3,7 +3,7 @@
 
 use mm_ui::CellAlign;
 use mm_ui::render::table::{GridLook, grid, grid_cell};
-use mm_ui::render::widths::column_sizes;
+use mm_ui::render::widths::{cell_pad, column_sizes};
 use rune::{El, RichStyle, Span, TextEdit, col, rich, row, text, text_input};
 
 use super::markdown::parse_inline;
@@ -130,8 +130,11 @@ fn table_view<S: 'static>(
     access: Option<fn(&mut S) -> &mut Editor>,
     key_prefix: &str,
 ) -> El {
-    let g = grid_look(look);
     let cols = t.columns();
+    let g = GridLook {
+        pad: cell_pad(cols, NOTE_W),
+        ..grid_look(look)
+    };
     let active = edit
         .and_then(|e| e.at)
         .filter(|c| c.table == at && access.is_some());

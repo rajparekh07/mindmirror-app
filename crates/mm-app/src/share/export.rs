@@ -10,6 +10,16 @@ use crate::editor::media;
 /// the card shows ([`mm_ui::card_markdown`]), and each mention (`[@Name](mindmirror:...)`)
 /// becomes `@Name`. Code blocks are left as they are.
 pub(super) fn export_markdown(md: &str) -> String {
+    export(md, mm_ui::card_markdown)
+}
+
+/// [`export_markdown`] for the PDF, whose tables keep their column widths
+/// ([`mm_ui::card_markdown_with_widths`]).
+pub(super) fn export_for_print(md: &str) -> String {
+    export(md, mm_ui::card_markdown_with_widths)
+}
+
+fn export(md: &str, card_markdown: fn(&str) -> Option<String>) -> String {
     let mut out = Vec::new();
     let lines: Vec<&str> = md.split('\n').collect();
     let mut i = 0;
@@ -23,7 +33,7 @@ pub(super) fn export_markdown(md: &str) -> String {
             }
             let body = &lines[i + 1..j.min(lines.len())];
             if info.trim() == "a2ui" && j < lines.len() {
-                match mm_ui::card_markdown(&body.join("\n")) {
+                match card_markdown(&body.join("\n")) {
                     Some(card) if !card.trim().is_empty() => out.push(card),
                     Some(_) => {}
                     None => out.push("\\[An agent card that couldn't be read\\]".to_owned()),
