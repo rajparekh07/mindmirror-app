@@ -41,6 +41,10 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 /// Connections served at once. More are closed straight away.
 pub const MAX_CONNECTIONS: usize = 32;
 
+/// How long the listener waits after a connection couldn't be accepted. While the app has too
+/// many files open every try fails at once, and without a pause they'd use a whole core.
+const ACCEPT_RETRY: Duration = Duration::from_millis(100);
+
 /// The agent session a call belongs to.
 ///
 /// Surfaces are owned by [`Session::agent`], as mm-ui's `NoteSurfaces` keys them. The app opens
@@ -356,7 +360,7 @@ impl AppListener {
             let stop = stop.clone();
             std::thread::Builder::new()
                 .name("mm-mcp-listener".into())
-                .spawn(move || accept_loop(listener, registry, tx, stop, limits))
+                .spawn(move || accept_loop(listener.incoming(), registry, tx, stop, limits))
                 .map_err(|e| SocketError::Io(path.clone(), e))?
         };
         Ok((
@@ -443,18 +447,21 @@ impl Drop for Slot {
 
 #[cfg(unix)]
 fn accept_loop(
-    listener: std::os::unix::net::UnixListener,
+    conns: impl Iterator<Item = std::io::Result<std::os::unix::net::UnixStream>>,
     registry: Shared,
     tx: mpsc::Sender<Incoming>,
     stop: Arc<AtomicBool>,
     limits: Limits,
 ) {
     let active = Arc::new(AtomicUsize::new(0));
-    for conn in listener.incoming() {
+    for conn in conns {
         if stop.load(Ordering::SeqCst) {
             break;
         }
-        let Ok(stream) = conn else { continue };
+        let Ok(stream) = conn else {
+            std::thread::sleep(ACCEPT_RETRY);
+            continue;
+        };
         if active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
             active.fetch_sub(1, Ordering::SeqCst);
             continue;
@@ -627,5 +634,35 @@ mod tests {
         };
         assert_eq!(kind, ErrorKind::Request);
         assert!(message.contains("ui_show"), "{message}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_connection_that_cant_be_accepted_is_tried_again_after_a_pause() {
+        use std::io::{Read, Write};
+        use std::os::unix::net::UnixStream;
+        use std::time::Instant;
+
+        // Too many open files for a while: every accept fails at once. Then one connection.
+        let (mut client, server) = UnixStream::pair().unwrap();
+        let start = Instant::now();
+        let failing = Duration::from_millis(500);
+        let mut server = Some(server);
+        let mut failed = 0;
+        let conns = std::iter::from_fn(|| {
+            if start.elapsed() < failing {
+                failed += 1;
+                return Some(Err(std::io::Error::from_raw_os_error(24)));
+            }
+            server.take().map(Ok)
+        });
+        let (tx, _rx) = mpsc::channel();
+        accept_loop(conns, Shared::default(), tx, Arc::default(), Limits::V1);
+        assert!((2..=20).contains(&failed), "{failed} tries in {failing:?}");
+
+        client.write_all(b"{}\n").unwrap();
+        let mut reply = String::new();
+        client.read_to_string(&mut reply).unwrap();
+        assert!(!reply.is_empty(), "the connection after them is served");
     }
 }
