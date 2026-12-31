@@ -464,3 +464,28 @@ fn an_answer_reopened_from_the_history_takes_its_prompts_place() {
     click(&mut rt, "answer:2/keep");
     assert_eq!(md(&rt), "Trip\nLayers.\nAfter\n");
 }
+
+/// A prompt out of sight right under a table, and text put in after the table: the text is a
+/// paragraph of its own, and the prompt stays whole.
+#[test]
+fn text_after_a_table_over_a_hidden_prompt_is_a_paragraph_of_its_own() {
+    const TABLE: &str = "| a | b |\n|---|---|\n| 1 | 2 |";
+    let note = format!("{TABLE}\nWhat should I pack?\nAfter\n");
+    for paste in [false, true] {
+        let (mut rt, _) = answered(&note, "pack?", "Layers.");
+        assert_eq!(hidden(&rt), ["What should I pack?"]);
+        caret_to(&mut rt, crate::editor::table::TABLE_MARK.len());
+        assert_eq!(hidden(&rt).len(), 1, "still out of sight");
+        if paste {
+            let clip = rune::clipboard::memory();
+            clip.set_text("words");
+            rt.use_clipboard(&clip);
+            rt.update(|_, tx| tx.request_paste());
+            settle(&mut rt);
+        } else {
+            typ(&mut rt, "words");
+        }
+        let want = format!("{TABLE}\n\nwords\nWhat should I pack?\nAfter\n");
+        assert_eq!(md(&rt), want, "pasted: {paste}");
+    }
+}

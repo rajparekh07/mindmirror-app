@@ -184,7 +184,9 @@ pub fn page<S: 'static>(
                     true
                 }
                 None => {
-                    a.ed.part_from_table();
+                    if !content.text().is_empty() {
+                        a.ed.part_from_table();
+                    }
                     false
                 }
             }

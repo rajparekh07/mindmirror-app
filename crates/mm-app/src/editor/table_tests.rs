@@ -234,6 +234,38 @@ fn text_pasted_after_a_table_is_a_paragraph_of_its_own() {
     );
 }
 
+#[test]
+fn a_paste_with_no_text_after_a_table_changes_nothing() {
+    let mut rt = rt("| a | b |\n|---|---|");
+    let clip = rune::clipboard::memory();
+    clip.set_content(rune::ClipboardContent::new("").with_html("<br>"));
+    rt.use_clipboard(&clip);
+    rt.state.ed.caret_to_end();
+    settle(&mut rt);
+    let before = rt.state.ed.doc.text.clone();
+    rt.update(|_, tx| tx.request_paste());
+    settle(&mut rt);
+    assert_eq!(rt.state.ed.doc.text, before);
+}
+
+/// An input method (Japanese, say) puts text in without a key press.
+#[test]
+fn text_from_an_input_method_under_a_table_is_a_paragraph_of_its_own() {
+    let mut rt = rt("| a | b |\n|---|---|\n\n");
+    let at = TABLE_MARK.len() + 1;
+    rt.state.ed.doc.set_caret(at);
+    rt.state.ed.doc.focused = true;
+    settle(&mut rt);
+    for word in ["旅行", "代"] {
+        rt.ime(rune::Ime::Preedit("り".into(), None, Vec::new()));
+        settle(&mut rt);
+        rt.ime(rune::Ime::Commit(word.into()));
+        settle(&mut rt);
+    }
+    let md = rt.state.ed.to_markdown();
+    assert_eq!(md.trim_end(), "| a | b |\n|---|---|\n\n旅行代");
+}
+
 /// Text can still get on a table's line, by Backspace under it say: it's written apart too.
 #[test]
 fn text_on_a_tables_line_is_written_with_an_empty_line_between() {
@@ -520,6 +552,7 @@ fn settle(rt: &mut Runtime<S>) {
     rt.frame(0.0);
     for _ in 0..8 {
         rt.state.ed.sync_cell();
+        rt.state.ed.part_written_under_table();
         rt.invalidate();
         rt.frame(1.0 / 60.0);
     }

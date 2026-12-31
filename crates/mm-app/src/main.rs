@@ -423,6 +423,7 @@ impl State {
         }
         // What was typed in a table cell goes into the note before the note is synced.
         changed |= self.notes.open_mut().editor.sync_cell();
+        changed |= self.notes.open_mut().editor.part_written_under_table();
         changed |= self.sync(now);
         changed |= self.record_history(now);
         changed |= self.save(now, false);

@@ -19,6 +19,7 @@ fn md(lines: &[Line]) -> String {
         doc: doc_of(lines).into_edit(),
         cell: Default::default(),
         pressed_picture: None,
+        under_table: None,
     };
     ed.to_markdown()
 }

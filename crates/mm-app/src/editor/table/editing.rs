@@ -414,29 +414,70 @@ impl Editor {
         true
     }
 
+    /// Whether `line` is a table's own: its mark and nothing else.
+    fn table_on(&self, line: &Range<usize>) -> bool {
+        let mut pills = self.doc.pills();
+        pills.any(|(r, id)| r == *line && is_table(id))
+    }
+
+    /// Whether `line` is a paragraph right under a table.
+    fn right_under_table(&self, line: &Range<usize>) -> bool {
+        line.start > 0
+            && self.doc.current_block() == Block::Paragraph
+            && self.table_on(&self.line_range(line.start - 1))
+    }
+
     /// Keeps text about to go in at the caret out of a table's own line: after a table it starts a
     /// paragraph with an empty line between them (other apps read text right under a table as one
-    /// more row), before one it gets a line above.
-    pub fn part_from_table(&mut self) {
+    /// more row), before one it gets a line above. True when it moved the caret's place.
+    pub fn part_from_table(&mut self) -> bool {
         let caret = self.doc.focus;
         if caret != self.doc.anchor || self.doc.current_block() != Block::Paragraph {
-            return;
+            return false;
         }
-        let table_on = |line: &Range<usize>| {
-            let mut pills = self.doc.pills();
-            pills.any(|(r, id)| r == *line && is_table(id))
-        };
         let line = self.line_range(caret);
-        if table_on(&line) {
+        if self.table_on(&line) {
             if caret == line.start {
                 self.doc.insert("\n");
                 self.doc.set_caret(caret);
             } else {
                 self.doc.insert("\n\n");
             }
-        } else if line.is_empty() && line.start > 0 && table_on(&self.line_range(line.start - 1)) {
+        } else if line.is_empty() && self.right_under_table(&line) {
             self.doc.insert("\n");
+        } else {
+            return false;
         }
+        true
+    }
+
+    /// Every frame: does the same for text that came in without a key or a paste, from an input
+    /// method, on the empty line under a table where the caret was. True when it changed the note.
+    pub fn part_written_under_table(&mut self) -> bool {
+        let caret = self.doc.focus;
+        let line = self.line_range(caret);
+        let under = self.doc.focused && caret == self.doc.anchor && self.right_under_table(&line);
+        let was = self.under_table.take();
+        if !under {
+            return false;
+        }
+        if line.is_empty() {
+            self.under_table = Some(line.start);
+            return false;
+        }
+        let words = !self
+            .doc
+            .pills()
+            .any(|(r, _)| r.start < line.end && line.start < r.end);
+        if was != Some(line.start) || !words {
+            return false;
+        }
+        self.doc.undo_group(|d| {
+            d.set_caret(line.start);
+            d.insert("\n");
+        });
+        self.doc.set_caret(caret + 1);
+        true
     }
 
     /// Byte `at` of the text, or the end of the chip it's in.

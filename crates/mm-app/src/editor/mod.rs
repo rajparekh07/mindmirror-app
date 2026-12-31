@@ -80,6 +80,9 @@ pub struct Editor {
     pub cell: table::CellEdit,
     /// The picture the pointer is pressed on (see [`copy_image`]).
     pub pressed_picture: Option<String>,
+    /// The caret was on an empty line right under a table when last looked at: that line's first
+    /// byte (see [`Editor::part_written_under_table`]).
+    pub under_table: Option<usize>,
 }
 
 impl Default for Editor {
@@ -130,6 +133,7 @@ impl Editor {
             doc,
             cell: table::CellEdit::default(),
             pressed_picture: None,
+            under_table: None,
         }
     }
 
@@ -385,8 +389,14 @@ impl Editor {
         if crate::desktop::is_table_key(ev) {
             return self.insert_table();
         }
-        if matches!(&ev.key, Key::Text(_)) && !m.cmd && !m.ctrl {
-            self.part_from_table();
+        if let Key::Text(typed) = &ev.key
+            && !m.cmd
+            && !m.ctrl
+            && self.part_from_table()
+        {
+            // Typed here and not by the field, which goes by the text as it last drew it.
+            self.doc.insert(typed);
+            return true;
         }
         match &ev.key {
             Key::Command(c) if m.shift && !m.alt => {

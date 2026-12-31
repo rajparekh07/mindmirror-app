@@ -94,13 +94,17 @@ fn a_click_in_the_card_preview_leaves_the_caret() {
         .find(|(name, _)| *name == "cards-preview")
         .expect("the scene");
     set(&mut s);
-    editor_of(&mut s).doc.set_caret(0);
+    let doc = &mut editor_of(&mut s).doc;
+    doc.set_caret(0);
+    doc.focused = true;
     let mut rt = app_window(s, (1100.0, 900.0), 1.0);
     polled_frames(&mut rt);
     let [x, y, w, _] = rt.presented("card-preview").expect("the preview").0;
     drag_to(&mut rt, (x + w / 2.0, y + 4.0), (x + w / 2.0, y + 4.0));
-    let ed = &rt.state.notes.open().editor;
-    assert_eq!((ed.doc.anchor, ed.doc.focus), (0, 0));
+    let doc = |rt: &Runtime<State>| rt.state.notes.open().editor.doc.clone();
+    assert_eq!((doc(&rt).anchor, doc(&rt).focus), (0, 0));
+    typ(&mut rt, "kept", 1);
+    assert!(doc(&rt).text.starts_with("kept"), "{}", doc(&rt).text);
 }
 
 /// A finger that moves over the empty page scrolls a long note; it doesn't select.
