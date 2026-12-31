@@ -72,7 +72,7 @@ pub struct NoteMeta {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Version {
     len: u64,
-    hash: u64,
+    pub(crate) hash: u64,
 }
 
 impl Version {
@@ -80,6 +80,24 @@ impl Version {
         Version {
             len: bytes.len() as u64,
             hash: fingerprint(bytes),
+        }
+    }
+}
+
+/// What a note's file holds, as far as this app knows.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Held {
+    pub(crate) version: Version,
+    /// What a save that failed was writing. The file may hold it all the same: a disk (one over
+    /// the network, above all) can say a write failed that it had already made.
+    pub(crate) tried: Option<Version>,
+}
+
+impl Held {
+    pub(crate) fn new(version: Version) -> Held {
+        Held {
+            version,
+            tried: None,
         }
     }
 }
@@ -162,6 +180,9 @@ pub struct Store {
     /// saved, as a crash or power cut would.
     #[cfg(test)]
     pub(crate) crash_after_folder_rename: bool,
+    /// Tests: a write that worked says it failed.
+    #[cfg(test)]
+    pub(crate) fail_after_write: bool,
 }
 
 impl Store {
@@ -245,6 +266,8 @@ impl Store {
             known_folders: HashMap::new(),
             #[cfg(test)]
             crash_after_folder_rename: false,
+            #[cfg(test)]
+            fail_after_write: false,
         };
         store.clear_stale_temp_files();
         // Before refresh: a restore cut short by a crash may have put a note's file back
@@ -336,6 +359,15 @@ impl Store {
                 .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
         });
         out
+    }
+
+    /// Whether note `id` is in iCloud Drive and not downloaded to this Mac yet, as the last
+    /// [`Store::refresh`] found.
+    pub fn is_downloading(&self, id: &NoteId) -> bool {
+        self.registry
+            .notes
+            .get(id)
+            .is_some_and(|name| self.pending.contains(name))
     }
 
     /// How many notes are in iCloud Drive but not downloaded to this Mac yet, as the last
@@ -443,11 +475,31 @@ impl Store {
     /// outside mindmirror, or [`Error::Missing`] if it was deleted or renamed there; nothing is
     /// written then. The write is atomic: a crash leaves the old or the new text.
     pub fn write(&self, id: &NoteId, text: &str, base: &Version) -> Result<Version> {
-        if self.version(id)? != *base {
+        let mut held = Held::new(*base);
+        self.write_held(id, text, &mut held)?;
+        Ok(held.version)
+    }
+
+    /// [`Store::write`] over what the file holds as far as `held` knows, which it keeps up to
+    /// date: after a failure, what this write tried counts as this app's own text too, not as a
+    /// change made outside mindmirror.
+    pub(crate) fn write_held(&self, id: &NoteId, text: &str, held: &mut Held) -> Result<()> {
+        let now = self.version(id)?;
+        if now != held.version && Some(now) != held.tried {
             return Err(Error::Conflict(id.clone()));
         }
+        let new = Version::of(text.as_bytes());
+        *held = Held {
+            version: now,
+            tried: Some(new),
+        };
         write_atomic(&self.path(id)?, text.as_bytes())?;
-        Ok(Version::of(text.as_bytes()))
+        #[cfg(test)]
+        if self.fail_after_write {
+            return Err(std::io::Error::other("said to have failed").into());
+        }
+        *held = Held::new(new);
+        Ok(())
     }
 
     /// Saves the note's text over whatever is on disk, for when the user chose to keep their

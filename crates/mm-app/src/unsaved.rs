@@ -12,12 +12,14 @@
 //!
 //! When a notes folder opens, [`State::recover_unsaved`] brings the copies in and removes them. A
 //! copy of a note that's still as it was becomes that note's text again, as an edit that can be
-//! undone. Any other becomes a note of its own (one already there with the same name and text
-//! isn't doubled).
+//! undone; of several, the one typed last does. Any other becomes a note of its own (one already
+//! there with the same name and text isn't doubled). A copy of a note that can't be read waits
+//! for it: as long as iCloud is still downloading it, else [`UNREAD_WAIT`] at most.
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use mm_store::{Kept, KeptOf};
+use mm_store::Kept;
 
 use crate::ask::show_path;
 use crate::editor::markdown::markdown_to_doc;
@@ -31,6 +33,20 @@ pub const FOLDER: &str = "unsaved";
 
 /// How often typing that can't be saved is kept.
 pub const KEEP_EVERY: Duration = Duration::from_secs(1);
+
+/// How long the copy of a note that's here but can't be read waits for it. After that it comes in
+/// as a note of its own, so what was typed never stays out of sight for good.
+pub const UNREAD_WAIT: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Why a copy of a note came in as another note, each with the note's title.
+enum Beside {
+    /// The note changed since, on another Mac or in another app: both texts stay.
+    Changed(String),
+    /// A copy typed later went back in the note.
+    Newer(String),
+    /// The note still can't be read.
+    Unread(String),
+}
 
 impl State {
     fn unsaved_key(&self, id: NoteId) -> String {
@@ -178,9 +194,7 @@ impl State {
             return Ok(());
         }
         let of = match (&self.disk, &note.file) {
-            (Disk::Open(lib), Some(file)) => lib
-                .file_text(file)
-                .map(|text| KeptOf::new(file.clone(), text)),
+            (Disk::Open(lib), Some(file)) => lib.kept_of(file),
             _ => None,
         };
         let kept = Kept {
@@ -189,6 +203,8 @@ impl State {
             markdown,
             folder: note.folder.clone(),
             note: of,
+            at: crate::history::now_ms(),
+            unread_since: None,
         };
         u.put_kept(&kept)
             .inspect_err(|e| eprintln!("mindmirror: can't keep an unsaved note: {e}"))?;
@@ -251,16 +267,15 @@ impl State {
 
     /// Brings the kept notes into the notes folder that just opened and removes the copies: as
     /// the text of the note they're of when its file is still what they were typed over, else as
-    /// notes of their own. One that can't be written stays kept, for the next try.
-    pub(crate) fn recover_unsaved(&mut self) {
-        let Some(u) = self.unsaved.clone() else {
-            return;
-        };
+    /// notes of their own. One that can't be written stays kept, for the next try. Returns what
+    /// the status line says of it, unless that goes away with the next save.
+    pub(crate) fn recover_unsaved(&mut self) -> Option<String> {
+        let u = self.unsaved.clone()?;
         let kept = match u.list() {
             Ok(k) => k,
             Err(e) => {
                 eprintln!("mindmirror: can't read the unsaved notes: {e}");
-                return;
+                return None;
             }
         };
         self.unsaved_kept.clear();
@@ -268,16 +283,27 @@ impl State {
         self.unsaved_behind = false;
         self.waiting_to_save.clear();
         if kept.is_empty() {
-            return;
+            return None;
         }
         let Disk::Open(lib) = &mut self.disk else {
-            return;
+            return None;
         };
+        // Which copy goes back in each note, with its text: the last one typed over what the
+        // note's file holds.
+        let mut last: HashMap<mm_store::NoteId, (String, String)> = HashMap::new();
+        for k in &kept {
+            if let Some(of) = &k.note
+                && lib.file_text(&of.id).is_some_and(|text| of.is_over(text))
+            {
+                last.insert(of.id.clone(), (k.key.clone(), k.markdown.clone()));
+            }
+        }
+        let now = self.launch_ms as u64;
         let mut made = Vec::new();
         let mut back: Vec<(NoteId, Kept)> = Vec::new();
         let mut failed = 0;
         for mut k in kept {
-            let mut changed = None;
+            let mut beside = None;
             if let Some(of) = &k.note {
                 let open = self.notes.by_file(&of.id);
                 if let Some(id) = open
@@ -289,16 +315,33 @@ impl State {
                         continue;
                     }
                     let same = lib.file_text(&of.id).is_some_and(|text| of.is_over(text));
-                    if same && back.iter().all(|(b, _)| *b != id) {
-                        back.push((id, k));
-                        continue;
+                    match last.get(&of.id) {
+                        Some((key, _)) if same && *key == k.key => {
+                            back.push((id, k));
+                            continue;
+                        }
+                        Some((_, text)) if *text == k.markdown => {
+                            // The one that goes back in the note says the same.
+                            let _ = u.remove(&k.key);
+                            continue;
+                        }
+                        Some(_) if same => beside = Some(Beside::Newer(note.title())),
+                        _ => beside = Some(Beside::Changed(note.title())),
                     }
-                    // Changed since, on another Mac or in another app: both texts stay.
-                    changed = Some(note.title());
                 } else if lib.knows(&of.id) {
                     // Its note can't be read now, or iCloud is still downloading it.
-                    failed += 1;
-                    continue;
+                    let since = k.unread_since.filter(|since| *since <= now);
+                    let waited = Duration::from_millis(now - since.unwrap_or(now));
+                    if lib.is_downloading(&of.id) || waited < UNREAD_WAIT {
+                        if since.is_none() {
+                            k.unread_since = Some(now);
+                            // Not marked: the wait starts at the next launch.
+                            let _ = u.put_kept(&k);
+                        }
+                        failed += 1;
+                        continue;
+                    }
+                    beside = Some(Beside::Unread(file_title(lib, &of.id)));
                 }
             }
             let written = |lib: &mut Library, folder: Option<&str>| {
@@ -315,7 +358,7 @@ impl State {
             match create_for(lib, &mut k.folder, &k.title, &k.markdown) {
                 Ok(file) => {
                     let _ = u.remove(&k.key);
-                    made.push((file, k, changed));
+                    made.push((file, k, beside));
                 }
                 Err(e) => {
                     eprintln!("mindmirror: can't recover “{}”: {e}", k.title);
@@ -323,21 +366,28 @@ impl State {
                 }
             }
         }
-        let mut beside = String::new();
+        let mut where_to = String::new();
         let mut n = made.len();
-        for (file, k, changed) in made {
+        for (file, k, beside) in made {
             let id = self.notes.insert_file(file.clone(), &k.markdown);
             if let Some(note) = self.notes.get_mut(id) {
                 note.folder = k.folder;
                 let (base, title) = (note.markdown().to_owned(), note.title());
                 if let Disk::Open(lib) = &mut self.disk {
                     lib.track(&file, &base, &title);
-                    if let (Some(old), Some(path)) = (changed, lib.path(&file)) {
-                        let new = path.file_stem().unwrap_or_default().to_string_lossy();
-                        beside.push_str(&format!(
-                            " “{old}” had changed since, so what you typed is in “{new}”."
-                        ));
-                    }
+                    let new = file_title(lib, &file);
+                    where_to.push_str(&match beside {
+                        Some(Beside::Changed(old)) => {
+                            format!(" “{old}” had changed since, so what you typed is in “{new}”.")
+                        }
+                        Some(Beside::Newer(old)) => {
+                            format!(" “{old}” had another unsaved version, which is in “{new}”.")
+                        }
+                        Some(Beside::Unread(old)) => {
+                            format!(" “{old}” can't be read, so what you typed is in “{new}”.")
+                        }
+                        None => String::new(),
+                    });
                 }
             }
             let at = self.file_time(&file);
@@ -357,7 +407,7 @@ impl State {
                 },
                 if n == 1 { "is" } else { "are" }
             );
-            msg.push_str(&beside);
+            msg.push_str(&where_to);
         }
         if failed > 0 {
             if !msg.is_empty() {
@@ -369,9 +419,12 @@ impl State {
                 show_path(u.dir(), self.prefs.home.as_deref())
             ));
         }
-        if !msg.is_empty() {
-            self.say(msg, waits > 0 && waits == failed && n == 0);
+        if msg.is_empty() {
+            return None;
         }
+        let clears_on_save = waits > 0 && waits == failed && n == 0;
+        self.say(msg.clone(), clears_on_save);
+        (!clears_on_save).then_some(msg)
     }
 
     /// Puts each kept text back in its note, as an edit that can be undone, and saves them.
@@ -398,6 +451,13 @@ impl State {
             .filter(|id| self.waiting_to_save.contains(id))
             .count()
     }
+}
+
+/// The title of note `file` as its file is named.
+fn file_title(lib: &Library, file: &mm_store::NoteId) -> String {
+    let path = lib.path(file).unwrap_or_default();
+    let stem = path.file_stem().unwrap_or_default();
+    stem.to_string_lossy().into_owned()
 }
 
 /// A window note's Markdown as typed now.
@@ -871,7 +931,8 @@ mod tests {
             title: "Trip".into(),
             markdown: "Trip\npack\n".into(),
             folder: None,
-            note: Some(KeptOf::new(id, "Trip\n")),
+            note: Some(mm_store::KeptOf::new(id, "Trip\n")),
+            ..Kept::default()
         };
         mm_store::Unsaved::new(kept.path()).put_kept(&copy).unwrap();
         refuse(&mut s, true);
@@ -916,7 +977,7 @@ mod tests {
                     title: title.into(),
                     markdown: format!("{title}\n"),
                     folder: Some(folder.into()),
-                    note: None,
+                    ..Kept::default()
                 })
                 .unwrap();
         }
@@ -929,5 +990,173 @@ mod tests {
         };
         assert_eq!(folder("Ideas").as_deref(), Some("Work"));
         assert_eq!(folder("Lost"), None);
+    }
+
+    /// Two launches that each typed something else over "Trip" and couldn't save it, `first`
+    /// under a key from `keys.0` and then `then` under one from `keys.1`. Its file can be written
+    /// again after them.
+    fn two_copies(
+        notes: &std::path::Path,
+        kept: &std::path::Path,
+        (first, then): (&str, &str),
+        keys: (u128, u128),
+    ) {
+        let aside = tempfile::tempdir().unwrap();
+        for (typed, launch, dir) in [(first, keys.0, aside.path()), (then, keys.1, kept)] {
+            let mut s = trip_that_cant_be_saved(notes, dir);
+            s.launch_ms = launch;
+            s.notes.open_mut().editor.doc.set_caret(4);
+            type_in(&mut s, typed);
+            s.quit();
+            drop(s);
+            fix_trip(notes, "Trip\n");
+            // The two are kept milliseconds apart at least.
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        for f in fs::read_dir(aside.path()).unwrap().flatten() {
+            fs::copy(f.path(), kept.join(f.file_name())).unwrap();
+        }
+        assert_eq!(kept_in(kept).len(), 2);
+    }
+
+    #[test]
+    fn of_two_copies_of_one_note_the_one_typed_last_goes_back_in_it() {
+        // Whichever has the first key: a copy keeps the key of the launch that began it.
+        for keys in [(1000, 2000), (2000, 1000)] {
+            let (notes, kept) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+            two_copies(notes.path(), kept.path(), ("\nolder", "\nnewer"), keys);
+            let s = on_folder(notes.path(), kept.path());
+            let read = |name: &str| fs::read_to_string(notes.path().join(name)).unwrap();
+            assert_eq!(read("Trip.md"), "Trip\nnewer\n", "{keys:?}");
+            assert_eq!(read("Trip 2.md"), "Trip\nolder\n", "nothing is lost");
+            assert_eq!(md_files(notes.path()).len(), 2);
+            assert!(kept_in(kept.path()).is_empty());
+            // The note itself hadn't changed, so that isn't said.
+            assert_eq!(
+                said(&s),
+                "2 notes that couldn't be saved before are in your notes folder now. “Trip” had \
+                 another unsaved version, which is in “Trip 2”."
+            );
+        }
+    }
+
+    #[test]
+    fn two_copies_of_one_note_with_the_same_text_are_one() {
+        let (notes, kept) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        two_copies(notes.path(), kept.path(), ("\npack", "\npack"), (1, 2));
+        drop(on_folder(notes.path(), kept.path()));
+        assert_eq!(md_files(notes.path()), ["Trip.md"]);
+        let trip = fs::read_to_string(notes.path().join("Trip.md")).unwrap();
+        assert_eq!(trip, "Trip\npack\n");
+        assert!(kept_in(kept.path()).is_empty());
+    }
+
+    #[test]
+    fn typing_after_a_save_that_worked_but_was_said_to_fail_goes_back_in_its_note() {
+        let (notes, kept) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        // A name so long that the hidden file a save writes first can't be made: the note can be
+        // read, and saving it fails.
+        let name = format!("{}.md", "t".repeat(250));
+        let file = notes.path().join(&name);
+        fs::write(&file, "Trip\n").unwrap();
+        let mut s = on_folder(notes.path(), kept.path());
+        let id = s.notes.iter().next().unwrap().id;
+        s.select(id);
+        s.notes.open_mut().editor.doc.set_caret(4);
+        type_in(&mut s, "\npack");
+        let now = Instant::now();
+        s.sync(now);
+        s.save(now, true);
+        assert!(said(&s).starts_with("Couldn't save"), "{}", said(&s));
+        // That save had reached the disk after all, whatever it said.
+        fs::write(&file, "Trip\npack\n").unwrap();
+        type_in(&mut s, " and go");
+        s.sync(now);
+        s.save(now + KEEP_EVERY, false);
+        // A crash.
+        drop(s);
+
+        let s = on_folder(notes.path(), kept.path());
+        assert_eq!(md_files(notes.path()), [name], "no second note");
+        assert_eq!(s.notes.iter().count(), 1);
+        let note = s.notes.iter().next().unwrap();
+        assert_eq!(note.editor.to_markdown(), "Trip\npack and go\n");
+        assert_eq!(kept_in(kept.path()).len(), 1, "until it's saved");
+    }
+
+    /// [`on_folder`], in a launch `hours` after some first one.
+    fn launch_at(notes: &std::path::Path, kept: &std::path::Path, hours: u128) -> State {
+        let mut s = State {
+            disk: Disk::Closed {
+                root: notes.to_owned(),
+                named: true,
+            },
+            unsaved: Some(mm_store::Unsaved::new(kept)),
+            launch_ms: 1_800_000_000_000 + hours * 60 * 60 * 1000,
+            ..State::default()
+        };
+        assert!(s.open_disk());
+        s
+    }
+
+    #[test]
+    fn a_copy_of_a_note_still_in_icloud_waits_however_long_that_takes() {
+        let (notes, kept) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut s = trip_that_cant_be_saved(notes.path(), kept.path());
+        s.notes.open_mut().editor.doc.set_caret(4);
+        type_in(&mut s, "\npack");
+        s.quit();
+        drop(s);
+        // What macOS leaves in place of a note that isn't downloaded.
+        let placeholder = notes.path().join(".Trip.md.icloud");
+        fs::remove_dir(notes.path().join("Trip.md")).unwrap();
+        fs::write(&placeholder, "").unwrap();
+        for hours in [0, 100] {
+            launch_at(notes.path(), kept.path(), hours);
+            assert!(md_files(notes.path()).is_empty(), "after {hours} h");
+            assert_eq!(kept_in(kept.path()).len(), 1);
+        }
+        // It arrives, and gets its text back.
+        fs::remove_file(&placeholder).unwrap();
+        fs::write(notes.path().join("Trip.md"), "Trip\n").unwrap();
+        launch_at(notes.path(), kept.path(), 101);
+        let trip = fs::read_to_string(notes.path().join("Trip.md")).unwrap();
+        assert_eq!(trip, "Trip\npack\n");
+        assert_eq!(md_files(notes.path()), ["Trip.md"]);
+    }
+
+    #[test]
+    fn a_copy_of_a_note_that_stays_unreadable_becomes_a_note_of_its_own() {
+        let (notes, kept) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut s = trip_that_cant_be_saved(notes.path(), kept.path());
+        s.notes.open_mut().editor.doc.set_caret(4);
+        type_in(&mut s, "\npack");
+        s.quit();
+        drop(s);
+        let file = notes.path().join("Trip.md");
+        fs::remove_dir(&file).unwrap();
+        fs::write(&file, [0xff, 0xfe, 0x00]).unwrap();
+        let launch = |hours| launch_at(notes.path(), kept.path(), hours);
+        // It may be readable again soon, so the copy waits for a day.
+        for hours in [0, 1, 23] {
+            launch(hours);
+            assert_eq!(md_files(notes.path()), ["Trip.md"], "after {hours} h");
+            assert_eq!(kept_in(kept.path()).len(), 1);
+        }
+        let s = launch(24);
+        assert_eq!(md_files(notes.path()), ["Trip 2.md", "Trip.md"]);
+        let typed = fs::read_to_string(notes.path().join("Trip 2.md")).unwrap();
+        assert_eq!(typed, "Trip\npack\n");
+        assert_eq!(fs::read(&file).unwrap(), [0xff, 0xfe, 0x00], "left alone");
+        assert!(kept_in(kept.path()).is_empty());
+        assert!(
+            said(&s).ends_with("“Trip” can't be read, so what you typed is in “Trip 2”."),
+            "{}",
+            said(&s)
+        );
+        // Said once: the next launch only says the note can't be read.
+        let s = launch(25);
+        assert!(!said(&s).contains("Trip"), "{}", said(&s));
+        assert_eq!(md_files(notes.path()).len(), 2);
     }
 }

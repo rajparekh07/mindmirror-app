@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use crate::{Error, NoteId, NoteMeta, Result, Store, Version};
+use crate::store::Held;
+use crate::{Error, KeptOf, NoteId, NoteMeta, Result, Store, Version};
 
 /// Longest wait between retries after a save fails (a full or read-only disk).
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
@@ -28,7 +29,7 @@ pub struct Autosave {
 #[derive(Debug)]
 struct Loaded {
     title: String,
-    version: Version,
+    held: Held,
 }
 
 #[derive(Debug)]
@@ -99,7 +100,7 @@ impl Autosave {
             meta.id.clone(),
             Loaded {
                 title: meta.title.clone(),
-                version,
+                held: Held::new(version),
             },
         );
     }
@@ -141,6 +142,12 @@ impl Autosave {
         self.pending.get(id).map(|p| p.text.as_str())
     }
 
+    /// What to keep with a copy of text typed over note `id`, so the copy can find its way back:
+    /// which note it is, and what its file may hold.
+    pub fn kept_of(&self, id: &NoteId) -> Option<KeptOf> {
+        self.loaded.get(id).map(|l| KeptOf::held(id, &l.held))
+    }
+
     /// When the next save is due, or `None` if nothing is waiting.
     pub fn next_due(&self) -> Option<Instant> {
         self.pending
@@ -175,15 +182,12 @@ impl Autosave {
     fn write(&mut self, store: &mut Store, ids: Vec<NoteId>, now: Instant) -> SaveReport {
         let mut report = SaveReport::default();
         for id in ids {
-            let (Some(p), Some(l)) = (self.pending.get(&id), self.loaded.get(&id)) else {
+            let (Some(p), Some(l)) = (self.pending.get(&id), self.loaded.get_mut(&id)) else {
                 continue;
             };
-            match store.write(&id, &p.text, &l.version) {
-                Ok(v) => {
+            match store.write_held(&id, &p.text, &mut l.held) {
+                Ok(()) => {
                     self.pending.remove(&id);
-                    if let Some(l) = self.loaded.get_mut(&id) {
-                        l.version = v;
-                    }
                     report.saved.push(id);
                 }
                 Err(reason @ (Error::Conflict(_) | Error::Missing(_) | Error::NotFound(_))) => {
@@ -379,6 +383,46 @@ mod tests {
         fs::rename(&real, &blocker).unwrap();
         assert_eq!(a.flush(&mut store, t0 + ms(2000)).saved, vec![id.clone()]);
         assert_eq!(store.read(&id).unwrap(), "keep me");
+    }
+
+    #[test]
+    fn a_save_that_worked_but_said_it_failed_isnt_a_change_made_outside() {
+        let dir = TempDir::new();
+        let mut store = Store::open(dir.path()).unwrap();
+        let mut a = Autosave::new(ms(500), ms(5000));
+        let id = open_note(&mut store, &mut a, "Note");
+        let t0 = Instant::now();
+        store.fail_after_write = true;
+        // Twice: the second is typed over what the first one wrote.
+        for (i, text) in ["one", "one two"].into_iter().enumerate() {
+            a.edit(&id, text, t0).unwrap();
+            let before = store.read(&id).unwrap();
+            let r = a.flush(&mut store, t0 + ms(i as u64));
+            assert_eq!((r.failed.len(), r.conflicted.len()), (1, 0));
+            assert_eq!(store.read(&id).unwrap(), text);
+            // A copy kept now goes back in the note whichever of the two its file holds.
+            let of = a.kept_of(&id).unwrap();
+            assert!(of.is_over(text) && of.is_over(&before));
+            assert!(!of.is_over("something else"));
+        }
+        store.fail_after_write = false;
+        a.edit(&id, "one two three", t0).unwrap();
+        assert_eq!(a.flush(&mut store, t0).saved, vec![id.clone()]);
+        assert_eq!(store.read(&id).unwrap(), "one two three");
+        assert_eq!(store.list().unwrap().len(), 1, "no conflicted copy");
+        assert!(!a.kept_of(&id).unwrap().is_over("one two"));
+
+        // A change made outside after a failed save still is one.
+        store.fail_after_write = true;
+        a.edit(&id, "four", t0).unwrap();
+        a.flush(&mut store, t0);
+        store.fail_after_write = false;
+        fs::write(dir.path().join("Note.md"), "typed elsewhere").unwrap();
+        a.edit(&id, "four five", t0).unwrap();
+        let r = a.flush(&mut store, t0);
+        assert_eq!(r.conflicted.len(), 1);
+        assert_eq!(store.read(&id).unwrap(), "typed elsewhere");
+        assert_eq!(store.read(&r.conflicted[0].copy.id).unwrap(), "four five");
     }
 
     #[test]
