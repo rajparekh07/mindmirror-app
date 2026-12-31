@@ -11,6 +11,7 @@ use std::time::SystemTime;
 use rune::{Color, Icon, ImageLimits, InlineImage, PillStyle, Pixels, Tx, Waker};
 
 use super::Editor;
+use super::copy_image::{Converting, Copied};
 use super::media::{self, Kind, Unavailable};
 use crate::guide::Opens;
 
@@ -60,6 +61,12 @@ pub struct Attachments {
     pub open_settings: bool,
     /// The link that copies the prompt for an agent was clicked (see [`crate::guide`]).
     pub copy_prompt: bool,
+    /// The picture (its pill id) just right-clicked, for the menu about to open.
+    pub menu_picture: Option<String>,
+    /// The picture copied last, and one still being made ready to copy (see
+    /// [`super::copy_image`]).
+    pub(super) copied: Option<Copied>,
+    pub(super) converting: Option<Converting>,
     images: RefCell<HashMap<PathBuf, Decoded>>,
     /// Decodes big images off the main thread. `None` (tests, scenes): everything decodes as
     /// it's drawn.
@@ -168,6 +175,16 @@ impl Attachments {
             done: Arc::default(),
             queue: Arc::default(),
         });
+    }
+
+    /// Asks for a frame, when the window gave a way to.
+    pub(super) fn waker(&self) -> Option<Waker> {
+        self.background.as_ref().map(|bg| bg.wake.clone())
+    }
+
+    /// Whether the image at `path` was found not to be one that can be drawn.
+    pub(super) fn broken(&self, path: &Path) -> bool {
+        matches!(self.decoded(path), Slot::Ready(None))
     }
 
     /// Everything the page needs to draw the note's images and chips, `width` points wide, for a

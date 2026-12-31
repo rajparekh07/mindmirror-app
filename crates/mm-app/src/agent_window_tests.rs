@@ -513,6 +513,8 @@ fn right_click_on_an_answers_inline_or_margin_card_asks_its_agent_to_change_it()
     for (key, card) in [("ui/chart", "chart"), ("ui/side", "side")] {
         let at = rt.find(key).unwrap_or_else(|| panic!("{key} drawn"));
         rclick(&mut rt, at);
+        rt.resolve_popup(Some(ITEM)).expect("the card's menu");
+        settle(&mut rt);
         let w = rt
             .state
             .agent_window
@@ -524,6 +526,8 @@ fn right_click_on_an_answers_inline_or_margin_card_asks_its_agent_to_change_it()
     }
     let at = rt.find("ui/chart").expect("drawn");
     rclick(&mut rt, at);
+    rt.resolve_popup(Some(ITEM)).expect("the card's menu");
+    settle(&mut rt);
     typ(&mut rt, "make the bars blue");
     press(&mut rt, Key::Enter);
     let a = asks_sent(&sent);

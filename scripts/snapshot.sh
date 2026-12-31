@@ -225,6 +225,8 @@ shot both 1100x900 canvas canvas-dark
 shot tree 1100x900 canvas-snow
 # Images and attachments. The scene writes its notes folder to the system temp folder.
 shot both 1000x980 media media-dark
+# A click on a picture selects it: a yellow outline.
+shot_as png 1000x980 media media-selected scripts/click-picture.json
 # A whole-note board, before the user adds the agent's column, and the same note back on its text.
 shot both 1200x760 board board-dark board-adding board-adding-dark board-offer board-offer-dark \
   board-text board-zoomed board-zoomed-dark

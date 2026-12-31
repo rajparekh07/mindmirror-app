@@ -1,6 +1,6 @@
 //! The toolbar's text styles menu, and the File, Edit and View menus in the menu bar.
 
-use rune::Tx;
+use rune::{PopupEntry, PopupItem, PopupMenu, Tx};
 
 use crate::state::{State, editor_of};
 use crate::{TOOLS, back_to_note};
@@ -37,6 +37,39 @@ pub(super) fn open_format_menu(s: &mut State, tx: &mut Tx) {
             None => back_to_note(s, tx),
         },
     );
+}
+
+/// `out` with `menu`'s entries under its own, each item followed by the one `extra` gives for its
+/// id. What else `menu` says (its selected item, its style) holds for the whole.
+pub(super) fn append(
+    mut out: PopupMenu,
+    menu: &PopupMenu,
+    extra: impl Fn(&str) -> Option<PopupItem>,
+) -> PopupMenu {
+    for entry in menu.entries() {
+        out = match entry {
+            PopupEntry::Item(item) => {
+                let out = out.item(item.clone());
+                match extra(item.id()) {
+                    Some(more) => out.item(more),
+                    None => out,
+                }
+            }
+            PopupEntry::Separator => out.separator(),
+            PopupEntry::Submenu {
+                title,
+                menu,
+                enabled,
+            } => out.submenu_enabled(title.clone(), menu.clone(), *enabled),
+            _ => out,
+        };
+    }
+    out.selected = menu.selected.clone();
+    out.access_key = menu.access_key;
+    match menu.menu_style() {
+        Some(style) => out.style(style.clone()),
+        None => out,
+    }
 }
 
 /// `item` showing its keys, as the editor takes them.
