@@ -127,7 +127,8 @@ comes back to you with the board as it is now; it's already in the note",
     (
         "Table",
         "mindmirror's own: rows of values under column headings, drawn as a real table. Use it for anything tabular (expenses, comparisons, schedules), never Markdown pipe text in a Text. \
-columns [{key, title, align start|center|end (optional; numbers line up at the end by default)}]; \
+columns [{key, title, align start|center|end (optional; numbers line up at the end by default), width (optional: percent of the table, 1 to 100)}]; \
+columns without a width fit their content, so set one only when asked; the user can drag a column's edge, which writes the widths, so keep the ones you find; \
 rows: an array of rows, each an object keyed by column key or an array of cells in column order, or a binding {\"@path\"} to such an array in the data model \
 (use updateDataModel to add rows); a cell is a string, number, boolean or null; caption (optional, a quiet line under it)",
     ),

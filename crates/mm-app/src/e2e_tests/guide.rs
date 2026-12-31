@@ -134,3 +134,18 @@ fn a_first_agent_added_in_settings_has_the_card_guide() {
         });
     });
 }
+
+/// Someone who has notes types as soon as the window opens, with no click first. It goes on at
+/// the note's end, while the page still shows its top.
+#[test]
+fn an_app_opened_again_is_ready_to_type_in() {
+    let mut w = World::new(json!({}), json!({}));
+    let lines = "One more line\n".repeat(200);
+    w.write("Trip.md", &format!("Trip\n{lines}"));
+    let mut app = w.start();
+    let top = app.rt.presented("note").expect("the note").0[1];
+    assert!(top > 0.0, "the note's top is on screen: {top}");
+    app.typ(" here");
+    assert!(app.md().ends_with("One more line here\n"));
+    assert!(app.md().starts_with("Trip\n"));
+}

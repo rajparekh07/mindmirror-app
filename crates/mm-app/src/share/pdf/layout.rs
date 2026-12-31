@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use mm_ui::CellAlign;
+use mm_ui::render::widths::with_floors;
 
 use super::super::glyphs::{Fallback, stream};
 use super::blocks::Block;
@@ -100,6 +101,40 @@ pub(super) fn share_width(columns: &[Column], max: f32) -> Vec<f32> {
         }
     }
     at(low)
+}
+
+/// The columns' widths in `max` when some were `set`, in percent: those as set, the rest sharing
+/// what's left as their text asks. Every column keeps its least, which must fit in `max`.
+pub(super) fn set_width(columns: &[Column], set: &[Option<f64>], max: f32) -> Vec<f32> {
+    let set = |i: usize| set.get(i).copied().flatten();
+    let (given, open): (Vec<Column>, Vec<Column>) =
+        columns.iter().partition(|c| set(c.at).is_some());
+    let least = |cs: &[Column]| cs.iter().map(|c| c.least).collect::<Vec<f32>>();
+    let mut wide: Vec<f32> = given
+        .iter()
+        .map(|c| set(c.at).map_or(0.0, |w| w as f32 / 100.0 * max))
+        .collect();
+    let taken = if open.is_empty() {
+        max
+    } else {
+        let (low, kept): (f32, f32) = (least(&given).iter().sum(), least(&open).iter().sum());
+        wide.iter().sum::<f32>().min(max - kept).max(low)
+    };
+    with_floors(&mut wide, &least(&given), taken);
+    let mut rest = share_width(&open, max - taken);
+    with_floors(&mut rest, &least(&open), max - taken);
+    let (mut wide, mut rest) = (wide.into_iter(), rest.into_iter());
+    columns
+        .iter()
+        .map(|c| {
+            if set(c.at).is_some() {
+                wide.next()
+            } else {
+                rest.next()
+            }
+        })
+        .map(Option::unwrap_or_default)
+        .collect()
 }
 
 /// A table row's height: its tallest cell, and the space around it.
@@ -278,7 +313,7 @@ impl<'a> Doc<'a> {
                 }
                 self.gap(6.0);
             }
-            Block::Table(aligns, rows) => self.table(aligns, rows),
+            Block::Table(aligns, rows, widths) => self.table(aligns, rows, widths),
             Block::Image(label, target) => self.image(label, target),
             Block::Rule => {
                 self.gap(6.0);
@@ -416,9 +451,9 @@ impl<'a> Doc<'a> {
     }
 
     /// A table: each column as wide as its widest cell when they all fit, else sharing the page.
-    /// One with too many columns for that prints in parts, one under the other, each starting
+    /// With `set` widths, in percent, it takes the page's width and shares it as they say. One with too many columns for that prints in parts, one under the other, each starting
     /// with the table's first column.
-    fn table(&mut self, aligns: &[CellAlign], rows: &[Vec<String>]) {
+    fn table(&mut self, aligns: &[CellAlign], rows: &[Vec<String>], set: &[Option<f64>]) {
         let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
         if cols == 0 {
             return;
@@ -442,24 +477,31 @@ impl<'a> Doc<'a> {
             })
             .collect();
         self.gap(4.0);
-        for (i, part) in in_parts(&columns, CONTENT_W).iter().enumerate() {
+        let parts = in_parts(&columns, CONTENT_W);
+        // One that prints in parts has no room to share.
+        let fits = columns.iter().map(|c| c.least).sum::<f32>() <= CONTENT_W;
+        for (i, part) in parts.iter().enumerate() {
             if i > 0 {
                 self.gap(10.0);
             }
-            self.table_part(part, &cells);
+            let widths = if fits && set.iter().any(Option::is_some) {
+                set_width(part, set, CONTENT_W)
+            } else {
+                share_width(part, CONTENT_W)
+            };
+            self.table_part(part, &widths, &cells);
         }
         self.gap(6.0);
     }
 
     /// The columns of `part`, all its rows. The header prints again at the top of every page the
     /// rows run on to.
-    fn table_part(&mut self, part: &[Column], cells: &[Vec<Vec<Span>>]) {
-        let widths = share_width(part, CONTENT_W);
+    fn table_part(&mut self, part: &[Column], widths: &[f32], cells: &[Vec<Vec<Span>>]) {
         let rows: Vec<Vec<Vec<Line>>> = cells
             .iter()
             .map(|row| {
                 part.iter()
-                    .zip(&widths)
+                    .zip(widths)
                     .map(|(c, w)| {
                         let mut l = wrap(&row[c.at], CELL, w - 2.0 * CELL_PAD);
                         l.truncate(MAX_CELL_LINES);
@@ -476,14 +518,14 @@ impl<'a> Doc<'a> {
         // The header stays with the first row under it.
         let first = header_h + body.first().map_or(0.0, |r| row_height(r));
         self.room(if first <= page { first } else { header_h });
-        self.table_row(part, &widths, header, true);
+        self.table_row(part, widths, header, true);
         for row in body {
             let (h, pages) = (row_height(row), self.pages.len());
             self.room(h);
             if self.pages.len() > pages && header_h + h <= page {
-                self.table_row(part, &widths, header, true);
+                self.table_row(part, widths, header, true);
             }
-            self.table_row(part, &widths, row, false);
+            self.table_row(part, widths, row, false);
         }
     }
 

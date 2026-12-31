@@ -244,7 +244,8 @@ fn blocks_read_like_the_editor_writes_them() {
                 vec![
                     vec!["A".into(), "B".into()],
                     vec!["1 | 2".into(), "3".into()]
-                ]
+                ],
+                vec![],
             ),
             Block::Blank,
             Block::Para("end".into()),
@@ -589,7 +590,7 @@ fn a_web_link_prints_as_its_words_and_a_web_image_as_its_name() {
 #[test]
 fn tables_are_read_as_the_editor_reads_them() {
     let table = |md: &str| match blocks(md).as_slice() {
-        [Block::Table(_, rows)] => rows.clone(),
+        [Block::Table(_, rows, _)] => rows.clone(),
         other => panic!("{md:?}: {other:?}"),
     };
     let ab = |rows: &[[&str; 2]]| -> Vec<Vec<String>> {
@@ -744,6 +745,48 @@ fn a_very_wide_table_prints_in_parts_with_whole_words() {
     for (x, _, t) in page {
         assert!(x + width(&win_ansi(t), Face::Bold, CELL) <= MARGIN_X + CONTENT_W + 0.1);
     }
+}
+
+#[test]
+fn a_cards_table_prints_with_the_widths_it_has_in_the_note() {
+    let md = |widths: [&str; 3]| {
+        let card = format!(
+            r#"{{"version": "1.0", "createSurface": {{"surfaceId": "t", "components": [
+  {{"id": "root", "component": "List", "children": ["t"]}},
+  {{"id": "t", "component": "Table", "columns": [{{"key": "a", "title": "One"{}}}, {{"key": "b", "title": "Two"{}}}, {{"key": "c", "title": "Three"{}}}],
+   "rows": [["x", "y", "z"]]}}]}}}}"#,
+            widths[0], widths[1], widths[2]
+        );
+        super::super::export::export_for_print(&format!("Before\n```a2ui\n{card}\n```\nAfter"))
+    };
+    let starts = |md: &str| {
+        let page = &placed(&to_pdf("Note", md))[0];
+        for (.., t) in page {
+            assert!(!t.contains("widths"), "{page:?}");
+        }
+        ["One", "Two", "Three"].map(|t| cell_at(page, t, Face::Bold).0)
+    };
+    let near = |got: f32, want: f32| assert!((got - want).abs() < 0.5, "{got}, not {want}");
+    let [a, b, c] = starts(&md([
+        r#", "width": 20"#,
+        r#", "width": 50"#,
+        r#", "width": 30"#,
+    ]));
+    near(b - a, CONTENT_W * 0.2);
+    near(c - b, CONTENT_W * 0.5);
+    // One without a width shares what's left; one far too narrow keeps its longest word whole.
+    let [a, b, c] = starts(&md([r#", "width": 60"#, "", ""]));
+    near(b - a, CONTENT_W * 0.6);
+    assert!(c > b + 20.0);
+    let [a, b, _] = starts(&md([
+        r#", "width": 1"#,
+        r#", "width": 98"#,
+        r#", "width": 1"#,
+    ]));
+    assert!(b - a >= width(&win_ansi("One"), Face::Bold, CELL));
+    // Nobody set a width: as before, only as wide as the text.
+    let [_, _, c] = starts(&md(["", "", ""]));
+    assert!(c < MARGIN_X + CONTENT_W / 2.0);
 }
 
 #[test]

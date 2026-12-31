@@ -63,7 +63,7 @@ pub use component::{
 };
 pub use error::{ErrorCode, MAX_REPORTED, UiError, UiErrors};
 pub use eval::{DateTime, Scope, format_currency, format_date, format_number, parse_iso};
-pub use export::card_markdown;
+pub use export::{card_markdown, card_markdown_with_widths, table_widths};
 pub use input::{
     FencedBlock, Payload, find_a2ui_blocks, parse_text, parse_ui_remove, parse_ui_show,
 };

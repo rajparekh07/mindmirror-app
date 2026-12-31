@@ -4,6 +4,7 @@
 use rune::{Color, El, TextStyle, col, row, text};
 
 use super::look::{BODY, CAPTION};
+use super::widths::{CELL_PAD, ColumnSize, Resize, cell_pad, column_sizes};
 use crate::eval::{Scope, lookup};
 use crate::table::{Cell, CellAlign, MAX_TABLE_ROWS, Table, TableRows, clip};
 
@@ -20,6 +21,8 @@ pub struct GridLook {
     /// The frame and the lines between rows and columns.
     pub line: Color,
     pub zoom: f32,
+    /// The space at each side of a cell's text ([`super::widths::cell_pad`]), at actual size.
+    pub pad: f32,
 }
 
 impl GridLook {
@@ -36,6 +39,7 @@ impl GridLook {
             } else {
                 1.0
             },
+            pad: CELL_PAD,
         }
     }
 
@@ -51,32 +55,12 @@ impl GridLook {
     }
 }
 
-/// Relative width of each column from its longest text (in characters), so short columns (a
-/// date, an amount) stay narrow and a description gets the room. Every column gets at least a
-/// little, and none more than a few times the rest.
-pub fn column_weights<'a>(
-    columns: usize,
-    texts: impl IntoIterator<Item = (usize, &'a str)>,
-) -> Vec<f32> {
-    let mut longest = vec![0usize; columns];
-    for (c, t) in texts {
-        if let Some(l) = longest.get_mut(c) {
-            *l = (*l).max(t.chars().count());
-        }
-    }
-    longest
-        .into_iter()
-        .map(|n| (n as f32).clamp(4.0, 32.0))
-        .collect()
-}
-
-/// One cell's room in a grid row: `weight` share of the width, padded, its content lined up.
-pub fn grid_cell(content: El, weight: f32, align: CellAlign, look: &GridLook) -> El {
-    let c = row()
-        .role("cell")
-        .grow(weight)
-        .min_w(0.0)
-        .px(look.z(10.0))
+/// One cell's room in a grid row: its column's `size` ([`super::widths::column_sizes`]), padded,
+/// its content lined up.
+pub fn grid_cell(content: El, size: ColumnSize, align: CellAlign, look: &GridLook) -> El {
+    let c = size
+        .size(row().role("cell"), look.zoom)
+        .px(look.z(look.pad))
         .py(look.z(6.0))
         .items_center();
     let c = match align {
@@ -142,7 +126,7 @@ pub fn header_text(s: impl Into<String>, look: &GridLook) -> El {
     text(s.into())
         .font(look.font(HEADER))
         .color(look.secondary)
-        .wrap()
+        .wrap_anywhere()
         .shrink()
 }
 
@@ -151,22 +135,31 @@ pub fn cell_text(s: impl Into<String>, look: &GridLook) -> El {
     text(s.into())
         .font(look.font(BODY))
         .color(look.text)
-        .wrap()
+        .wrap_anywhere()
         .shrink()
 }
 
-/// The agent's `Table`, drawn read-only, its grid keyed `key`. `None` when its rows binding
-/// points at nothing. `cells` is what's left of the surface's cell budget
+/// The key of a table's grid, inside the table's element.
+pub(super) const GRID: &str = "grid";
+
+/// The agent's `Table`: its values are read-only, and its columns' edges can be dragged.
+/// `None` when its rows binding points at nothing. `room` is about how wide it is, in points at
+/// actual size. `cells` is what's left of the surface's cell budget
 /// ([`crate::table::MAX_DRAWN_CELLS`]): the
 /// table draws the rows that fit, header included, and takes what it draws from it.
-pub(super) fn table(
+pub(super) fn table<S: 'static>(
     t: &Table,
     scope: &Scope,
-    key: &str,
     look: &GridLook,
+    room: f32,
     cells: &std::cell::Cell<usize>,
+    resize: &Resize<S>,
 ) -> Option<El> {
     let cols = t.columns.len().max(1);
+    let look = &GridLook {
+        pad: cell_pad(cols, room),
+        ..*look
+    };
     let left = cells.get();
     // Rows that fit what's left of the budget, after the header.
     let fit = (left.saturating_sub(cols) / cols).min(MAX_TABLE_ROWS);
@@ -229,8 +222,8 @@ pub(super) fn table(
             })
         })
         .collect();
-    let weights = column_weights(
-        t.columns.len(),
+    let sizes = column_sizes(
+        &resize.ui.column_widths(t, &resize.key),
         titles
             .iter()
             .enumerate()
@@ -239,11 +232,12 @@ pub(super) fn table(
                 rows.iter()
                     .flat_map(|r| r.iter().enumerate().map(|(j, c)| (j, c.text.as_str()))),
             ),
+        room,
     );
     let header: Vec<El> = titles
         .into_iter()
         .enumerate()
-        .map(|(j, s)| grid_cell(header_text(s, look), weights[j], aligns[j], look))
+        .map(|(j, s)| grid_cell(header_text(s, look), sizes[j], aligns[j], look))
         .collect();
     let drawn = rows.len();
     let body: Vec<Vec<El>> = rows
@@ -251,14 +245,14 @@ pub(super) fn table(
         .map(|r| {
             r.into_iter()
                 .enumerate()
-                .map(|(j, c)| grid_cell(cell_text(c.text, look), weights[j], aligns[j], look))
+                .map(|(j, c)| grid_cell(cell_text(c.text, look), sizes[j], aligns[j], look))
                 .collect()
         })
         .collect();
     let mut out = col()
         .w_full()
         .gap(look.z(6.0))
-        .child(grid(key, header, body, look));
+        .child(grid(GRID, header, body, look).child(resize.edges(&sizes, look)));
     let hidden = total.saturating_sub(drawn);
     let more = (hidden > 0).then(|| {
         format!(

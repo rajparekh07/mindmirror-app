@@ -16,8 +16,9 @@ pub(super) enum Block {
     Task(usize, bool, String),
     Quote(String),
     Code(Vec<String>),
-    /// How each column lines up; and the header, then the rows, each cell inline Markdown.
-    Table(Vec<CellAlign>, Vec<Vec<String>>),
+    /// How each column lines up; the header, then the rows, each cell inline Markdown; and the
+    /// columns' widths in percent, none when nobody set any.
+    Table(Vec<CellAlign>, Vec<Vec<String>>, Vec<Option<f64>>),
     /// A line that is only an image: its label and link target.
     Image(String, String),
     Rule,
@@ -28,8 +29,15 @@ pub(super) fn blocks(md: &str) -> Vec<Block> {
     let lines: Vec<&str> = md.lines().collect();
     let mut out = Vec::new();
     let mut i = 0;
+    let mut widths = Vec::new();
     while i < lines.len() {
         let line = lines[i];
+        if let Some(w) = mm_ui::table_widths(line) {
+            widths = w;
+            i += 1;
+            continue;
+        }
+        let widths = std::mem::take(&mut widths);
         if let Some((fence, _)) = Fence::opened_by(line) {
             let code = lines[i + 1..].iter().take_while(|l| !fence.closed_by(l));
             let code: Vec<String> = code.map(|l| (*l).to_owned()).collect();
@@ -54,6 +62,7 @@ pub(super) fn blocks(md: &str) -> Vec<Block> {
                     r
                 })
                 .collect(),
+                widths,
             ));
             i += n;
             continue;

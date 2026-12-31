@@ -1176,3 +1176,56 @@ fn ticks_in_list_rows_of_a_kept_card_come_back_after_reloading() {
     );
     assert_eq!(md(&again), saved, "opening it again writes nothing");
 }
+
+#[test]
+fn a_dragged_column_edge_is_saved_in_the_note_as_one_undo_step() {
+    let (asks, _) = recording();
+    let card = r#"{"version": "1.0", "createSurface": {"surfaceId": "spend", "components": [
+  {"id": "root", "component": "Table",
+   "columns": [{"key": "day", "title": "Day"}, {"key": "what", "title": "What"}],
+   "rows": [["Dec 21", "Groceries for the week"]]}
+], "dataModel": {}}}"#;
+    let before = format!("Money\n```a2ui\n{card}\n```\n");
+    let mut rt = app(&before, asks);
+    polled_frames(&mut rt);
+    assert_eq!(md(&rt), before, "an old table opens unchanged");
+    let steps = undo_steps(&rt);
+    let share = |rt: &Runtime<State>| {
+        let w = |c| {
+            rt.presented(&format!("ui/spend/root/grid/edges/c{c}"))
+                .expect("the column is drawn")
+                .0[2]
+        };
+        w(0) / (w(0) + w(1))
+    };
+    let was = share(&rt);
+
+    let r = rt
+        .presented("ui/spend/root/grid/edges/c0/edge0")
+        .expect("the edge is drawn")
+        .0;
+    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.pointer_down(x, y);
+    for step in 1..=5 {
+        rt.pointer_move(x + 20.0 * step as f32, y);
+        polled_frames(&mut rt);
+        assert_eq!(md(&rt), before, "nothing is written during the drag");
+    }
+    rt.pointer_up(x + 100.0, y);
+    polled_frames(&mut rt);
+    let saved = md(&rt);
+    assert_eq!(saved.matches("\"width\":").count(), 2, "{saved}");
+    assert_eq!(undo_steps(&rt), steps + 1);
+    let now = share(&rt);
+    assert!(now > was + 0.1, "{was} then {now}");
+
+    // Opened again, as after a restart: the same widths.
+    let (asks, _) = recording();
+    let mut again = app(&saved, asks);
+    polled_frames(&mut again);
+    assert!((share(&again) - now).abs() < 0.01);
+
+    rt.update(|s, _| s.notes.open_mut().editor.doc.undo());
+    polled_frames(&mut rt);
+    assert_eq!(md(&rt), before);
+}
