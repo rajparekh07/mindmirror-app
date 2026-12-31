@@ -50,6 +50,28 @@ pub fn mac() -> bool {
 // Words
 // ---------------------------------------------------------------------------------------------
 
+/// The keys that make a table, as Rune writes them: ⌥⌘T on a Mac, as in Notes. On Linux that would
+/// be Ctrl+Alt+T, which opens a terminal on many desktops, so it's Ctrl+Shift+D there.
+pub fn table_keys() -> &'static str {
+    if mac() { "mod+alt+t" } else { "mod+shift+d" }
+}
+
+/// [`table_keys`] as a button's tip writes them, for [`words`].
+pub fn table_tip() -> &'static str {
+    if mac() { "⌥⌘T" } else { "⇧⌘D" }
+}
+
+/// Whether `ev` is [`table_keys`].
+pub fn is_table_key(ev: &rune::KeyEvent) -> bool {
+    let m = ev.mods;
+    match &ev.key {
+        // Option+T types † on a Mac.
+        rune::Key::Command('t' | 'T' | '†') => mac() && m.alt && !m.shift,
+        rune::Key::Command('d' | 'D') => !mac() && m.shift && !m.alt,
+        _ => false,
+    }
+}
+
 /// The Mac words that name something else on Linux.
 const PHRASES: &[(&str, &str)] = &[
     (

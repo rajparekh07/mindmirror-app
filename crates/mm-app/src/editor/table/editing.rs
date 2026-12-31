@@ -440,14 +440,13 @@ impl Editor {
             Key::Escape => self.leave_table(),
             Key::Up if plain && !m.shift => self.cell_vertical(true),
             Key::Down if plain && !m.shift => self.cell_vertical(false),
-            Key::Command(c) if m.alt && !m.shift && matches!(c, 't' | '†') => true,
-            _ => false,
+            _ => crate::desktop::is_table_key(ev),
         }
     }
 
-    /// ⌥⌘T: a new table (two columns, a header and one row) on a line of its own after the
-    /// caret's line, or in place of the line when it's empty. The header's first cell takes the
-    /// caret.
+    /// The table keys ([`crate::desktop::table_keys`]): a new table (two columns, a header and one
+    /// row) on a line of its own after the caret's line, or in place of the line when it's empty.
+    /// The header's first cell takes the caret.
     pub fn insert_table(&mut self) -> bool {
         self.sync_cell();
         let line = self.line_range(self.doc.focus);
