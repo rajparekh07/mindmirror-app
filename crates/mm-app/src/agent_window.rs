@@ -310,6 +310,12 @@ impl State {
         self.agent_text.focused = true;
         self.notes.open_mut().editor.doc.focused = false;
         self.picker = crate::mention::Picker::default();
+        // The agent starts while the user types, so Send doesn't wait for it.
+        if !matches!(target, Target::Answer(_))
+            && let Some(agent) = crate::agent_picker::window_agent_id(self, &target)
+        {
+            self.asks.warm_named(&agent);
+        }
         self.agent_window = Some(AgentWindow {
             at: (line[0], line[1]),
             line_h: line[3].max(0.0),
