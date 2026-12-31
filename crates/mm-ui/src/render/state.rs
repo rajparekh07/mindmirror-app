@@ -147,6 +147,8 @@ pub struct UiState {
     /// Kit components' view-only positions (the tab shown, where a split's handle sits). Like
     /// `open`, never sent to the agent or saved.
     pub(crate) picks: HashMap<InstanceKey, f64>,
+    /// The table column edge being dragged.
+    pub(crate) column_drag: Option<super::widths::ColumnDrag>,
     /// The whole-note board's typing and drag state.
     pub board: BoardDraft,
     /// Each drawn Canvas: its script and last drawing.
@@ -435,6 +437,12 @@ impl UiState {
         Some(snap)
     }
 
+    /// Marks a change the user made in one press, which ends any run of typing.
+    pub(crate) fn changed(&mut self) {
+        self.rev += 1;
+        self.typing = None;
+    }
+
     /// Marks a change the user made that has no other record (a canvas script's new state).
     pub(crate) fn bump(&mut self) {
         self.rev += 1;
@@ -558,6 +566,13 @@ impl UiState {
         self.open.retain(keep);
         self.picks.retain(|k, _| keep(k));
         self.follow_ups.remove(surface_id);
+        if self
+            .column_drag
+            .as_ref()
+            .is_some_and(|d| d.table.0 == surface_id)
+        {
+            self.column_drag = None;
+        }
     }
 
     /// Whether the input drawn as `key` is a text field.

@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::export::{export_markdown, relink};
+use super::export::{export_for_print, export_markdown, relink};
 use super::{Source, pdf};
 
 /// The most bytes in a file name's stem. File systems allow 255 bytes in a name; this leaves room
@@ -104,7 +104,7 @@ pub(super) fn write_markdown_with_files(
 /// Saves `note` as a PDF in `dir`. Returns its path.
 pub(super) fn write_pdf(dir: &Path, note: &Source) -> Result<PathBuf, String> {
     let stem = free_stem(dir, &file_stem(&note.title), "pdf");
-    let md = export_markdown(&note.markdown);
+    let md = export_for_print(&note.markdown);
     let path = dir.join(format!("{stem}.pdf"));
     write_new(
         &path,

@@ -43,12 +43,32 @@ const TEXT_KEYS: [&str; 9] = [
 /// card shows. `None` when the block isn't a card mindmirror can read (the app shows those as
 /// an error, and an export says so in their place).
 pub fn card_markdown(body: &str) -> Option<String> {
+    markdown(body, false)
+}
+
+/// [`card_markdown`] for printing: a table whose columns were given widths has a line of them
+/// above it ([`table_widths`]), which Markdown has no place for.
+pub fn card_markdown_with_widths(body: &str) -> Option<String> {
+    markdown(body, true)
+}
+
+/// Starts the line that carries a table's column widths: a private character no one types.
+const WIDTHS: &str = "\u{f1a7e}widths ";
+
+/// The column widths `line` carries for the table under it, in percent, `None` for a column
+/// without one; or `None` when it isn't such a line ([`card_markdown_with_widths`]).
+pub fn table_widths(line: &str) -> Option<Vec<Option<f64>>> {
+    let widths = line.strip_prefix(WIDTHS)?.split(' ');
+    Some(widths.map(|w| w.parse().ok()).collect())
+}
+
+fn markdown(body: &str, widths: bool) -> Option<String> {
     let payload = parse_text(body, &Limits::V1).ok()?;
     let mut surfaces = NoteSurfaces::new(Limits::V1);
     surfaces.apply(&AgentId::new("export"), &payload).ok()?;
     let mut out = Vec::new();
     for s in surfaces.surfaces() {
-        let w = Walk { surface: s };
+        let w = Walk { surface: s, widths };
         let scope = Scope::root(&s.data_model);
         w.node("root", &scope, 0, &mut out);
     }
@@ -69,6 +89,8 @@ pub fn card_markdown(body: &str) -> Option<String> {
 
 struct Walk<'a> {
     surface: &'a Surface,
+    /// Put a table's column widths above it.
+    widths: bool,
 }
 
 impl Walk<'_> {
@@ -102,7 +124,11 @@ impl Walk<'_> {
                     if i.trim().is_empty() {
                         continue;
                     }
-                    if starts_list(&i) || i.starts_with('|') || i.starts_with('!') {
+                    if starts_list(&i)
+                        || i.starts_with('|')
+                        || i.starts_with(WIDTHS)
+                        || i.starts_with('!')
+                    {
                         out.push(i);
                     } else {
                         out.push(format!("- {i}"));
@@ -199,6 +225,11 @@ impl Walk<'_> {
                     return;
                 }
                 out.push(String::new());
+                if self.widths && t.columns.iter().any(|c| c.width.is_some()) {
+                    let width = |w: Option<f64>| w.map_or("-".to_owned(), |w| w.to_string());
+                    let all: Vec<String> = t.columns.iter().map(|c| width(c.width)).collect();
+                    out.push(format!("{WIDTHS}{}", all.join(" ")));
+                }
                 out.push(table_row(&titles));
                 out.push(table_row(&vec!["---".to_owned(); titles.len()]));
                 for r in rows.iter().take(MAX_ITEMS) {

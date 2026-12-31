@@ -157,6 +157,47 @@ impl NoteSurfaces {
         set_pointer(&mut surface.data_model, tokens, value)
     }
 
+    /// Writes the widths the user dragged a table's columns to, one per column in percent, into
+    /// the Table `component_id` of `surface_id`, or with `None` takes its widths out. `false`,
+    /// changing nothing, when that isn't a Table with as many columns, or already has them.
+    pub(crate) fn set_column_widths(
+        &mut self,
+        surface_id: &str,
+        component_id: &str,
+        widths: Option<&[f64]>,
+    ) -> bool {
+        let Some(c) = self
+            .surfaces
+            .iter_mut()
+            .find(|s| s.id == surface_id)
+            .and_then(|s| s.components.get_mut(component_id))
+        else {
+            return false;
+        };
+        let Kind::Table(t) = &mut c.kind else {
+            return false;
+        };
+        let Some(raw) = c.raw.get_mut("columns").and_then(Value::as_array_mut) else {
+            return false;
+        };
+        if raw.len() != t.columns.len() || widths.is_some_and(|w| w.len() != raw.len()) {
+            return false;
+        }
+        let mut changed = false;
+        for (i, (column, raw)) in t.columns.iter_mut().zip(raw).enumerate() {
+            let width = widths.map(|w| w[i]);
+            changed |= column.width != width;
+            column.width = width;
+            if let Some(raw) = raw.as_object_mut() {
+                match width {
+                    Some(w) => raw.insert("width".into(), Value::from(w)),
+                    None => raw.remove("width"),
+                };
+            }
+        }
+        changed
+    }
+
     /// Applies a payload from `agent`, all or nothing. On error nothing changes, and the
     /// errors are ready to send back to the agent.
     pub fn apply(&mut self, agent: &AgentId, payload: &Payload) -> Result<Vec<Change>, UiErrors> {

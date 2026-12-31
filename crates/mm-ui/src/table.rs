@@ -4,10 +4,14 @@
 //!
 //! ```json
 //! {"id": "spend", "component": "Table",
-//!  "columns": [{"key": "date", "title": "Date"}, {"key": "amount", "title": "Amount", "align": "end"}],
+//!  "columns": [{"key": "date", "title": "Date", "width": 70}, {"key": "amount", "title": "Amount", "align": "end"}],
 //!  "rows": [{"date": "Dec 23", "amount": "€12.50"}],
 //!  "caption": "December"}
 //! ```
+//!
+//! A column's `width` is its share of the table in percent; columns without one fit what's in
+//! them. The user can drag a column's edge, which writes every column's `width` into the
+//! component, so it's kept with the card and an agent asked to change the card sees it.
 //!
 //! `rows` is a literal array or a binding (`{"@path": "/expenses"}`) to an array in the data
 //! model, so `updateDataModel` can add rows without resending the component. A row is an object
@@ -33,6 +37,9 @@ pub const MAX_TABLE_ROWS: usize = 500;
 pub const MAX_DRAWN_CELLS: usize = 6000;
 /// Characters of a cell, column title or caption drawn; longer ones end in "…".
 pub const MAX_CELL_CHARS: usize = 1000;
+/// The least and most a column's `width` can be, in percent of the table.
+pub const MIN_COLUMN_WIDTH: f64 = 1.0;
+pub const MAX_COLUMN_WIDTH: f64 = 100.0;
 /// Characters in a column key.
 pub const MAX_COLUMN_KEY_CHARS: usize = 64;
 
@@ -51,6 +58,8 @@ pub struct TableColumn {
     pub title: DynString,
     /// How the column's cells line up. `None`: numbers to the end, everything else to the start.
     pub align: Option<CellAlign>,
+    /// The column's width in percent of the table's. `None`: it fits what's in it.
+    pub width: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,13 +225,36 @@ fn columns(cx: &mut Cx, path: &str, v: &Value) -> Option<Vec<TableColumn>> {
         } else {
             None
         };
+        let width = match co.get("width") {
+            None => None,
+            Some(v) => {
+                let w = v
+                    .as_f64()
+                    .filter(|w| (MIN_COLUMN_WIDTH..=MAX_COLUMN_WIDTH).contains(w));
+                if w.is_none() {
+                    cx.invalid(
+                        co.at("width"),
+                        format!(
+                            "A column's \"width\" is its share of the table in percent, a number from {MIN_COLUMN_WIDTH} to {MAX_COLUMN_WIDTH}; got {}. Leave it out for a column that fits its content.",
+                            short(v)
+                        ),
+                    );
+                }
+                w
+            }
+        };
         co.finish(cx);
         if let (Some(key), Some(title)) = (key, title) {
             if out.iter().any(|c| c.key == key) {
                 cx.invalid(at, format!("Two columns have the key \"{key}\"."));
                 continue;
             }
-            out.push(TableColumn { key, title, align });
+            out.push(TableColumn {
+                key,
+                title,
+                align,
+                width,
+            });
         }
     }
     (cx.errors.len() == before).then_some(out)
