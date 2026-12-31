@@ -605,9 +605,9 @@ impl Asks {
         }
         let prompt = prompt(shown, None, true);
         let mut a = Answer::new(thread, prompt.clone());
+        a.own_line = matches!(found, Some(Mark::Below(_)));
         a.push_text(body);
         a.status = Status::Done;
-        a.own_line = matches!(found, Some(Mark::Below(_)));
         self.answers.insert(id.clone(), a);
         let agent = agent.map_or_else(|| self.rule_agent(&id), str::to_owned);
         self.answer_agent.insert(id.clone(), agent);
@@ -644,10 +644,10 @@ impl Asks {
         }
         let (thread, prompt) = (a.thread, a.prompt.clone());
         let mut again = Answer::new(thread, prompt.clone());
+        again.own_line = a.own_line;
         again.lent = a.lent.clone();
         again.only_card = a.only_card.clone();
         again.edits_first = a.edits_first;
-        again.own_line = a.own_line;
         self.answers.insert(id.to_owned(), again);
         self.answer_agent.insert(id.to_owned(), self.rule_agent(id));
         self.log.record(&AskEvent::Asked {

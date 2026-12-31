@@ -846,11 +846,11 @@ fn the_saved_note_never_holds_an_answer_anchor() {
 
 #[path = "bridge_tests.rs"]
 mod bridge;
-#[path = "mark_tests.rs"]
-mod mark;
 
 #[path = "permission_tests.rs"]
 mod permission;
+#[path = "mark_tests.rs"]
+mod mark;
 
 #[path = "keep_menu_tests.rs"]
 mod keep_menu;
