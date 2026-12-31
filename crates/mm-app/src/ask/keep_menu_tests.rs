@@ -237,6 +237,50 @@ fn always_keep_keeps_this_answer_and_every_later_one_without_moving_the_caret() 
 }
 
 #[test]
+fn always_keep_keeps_an_answer_that_ends_while_another_note_is_open() {
+    let (mut rt, _, _dir) = answered();
+    open_menu(&mut rt, "answer:1");
+    pick(&mut rt, "always-keep");
+    let trip = rt.state.notes.open_id();
+    ask_again(&mut rt, "After", "answer:2", "Then rest.");
+    caret_to(&mut rt, 2);
+    let mut other = None;
+    rt.update(|s, _| {
+        let id = s.notes.insert(None, "Other\n");
+        s.notes.select(id);
+        s.notes.open_mut().editor.doc.set_caret(3);
+        other = Some(id);
+    });
+    settle(&mut rt);
+
+    done(&mut rt, "answer:2");
+    assert!(poll_auto_keep(&mut rt), "it goes in its own note at once");
+    let note = rt.state.notes.get_mut(trip).unwrap();
+    assert_eq!(
+        note.editor.to_markdown(),
+        "Trip\nWhat should I pack?\nPack layers.\nAfter\nThen rest.\n"
+    );
+    let doc = &note.editor.doc;
+    assert_eq!((doc.anchor, doc.focus), (2, 2), "that note's caret stayed");
+    // The open note is as it was.
+    assert_eq!(Some(rt.state.notes.open_id()), other);
+    assert_eq!(md(&rt), "Other\n");
+    assert_eq!(rt.state.notes.open().editor.doc.focus, 3);
+
+    // Back in its note there's no block to press, and undo brings it back.
+    rt.update(|s, tx| {
+        s.notes.select(trip);
+        s.notes.open_mut().editor.doc.focused = true;
+        tx.focus("note", false);
+    });
+    settle(&mut rt);
+    assert!(rt.find("answer:2/block").is_none());
+    undo(&mut rt);
+    assert!(rt.find("answer:2/block").is_some());
+    assert!(!poll_auto_keep(&mut rt), "an undone keep isn't kept again");
+}
+
+#[test]
 fn always_keep_leaves_failed_stopped_and_discarded_answers_alone() {
     let (mut rt, _, _dir) = answered();
     rt.update(|s, _| {
