@@ -138,6 +138,8 @@ pub struct Actions<S> {
     pub show_trash: fn(&mut S, bool, &mut Tx),
     /// Show or hide the open note's history.
     pub history: fn(&mut S, &mut Tx),
+    /// A click on the page's empty space, while the note's text is on the page.
+    pub press_page: fn(&mut S, &mut Tx),
     /// A trackpad pinch (or Ctrl+wheel) anywhere over the page column: zoom the note.
     pub magnify: fn(&mut S, rune::MagnifyEvent, &mut Tx) -> bool,
 }
@@ -493,6 +495,7 @@ fn main<S: 'static>(
             .child(new_note_button(c, act.new_note));
     }
     let g = slots.glass;
+    let text_shown = slots.tools.is_some();
     if let Some(tools) = slots.tools {
         bar = bar.child(tools.ml(if sidebar_shown { 0.0 } else { 6.0 }));
     }
@@ -521,7 +524,7 @@ fn main<S: 'static>(
         );
     }
     // A long note scrolls here, under the bar.
-    let scroll = col()
+    let mut scroll = col()
         .key("page-scroll")
         .w_full()
         .grow(1.0)
@@ -529,6 +532,9 @@ fn main<S: 'static>(
         .items_center()
         .child(page)
         .scroll(ScrollSpec::default());
+    if text_shown {
+        scroll = scroll.on_background_press(act.press_page);
+    }
     let body = match margin {
         // The margin stays put beside the page while the note scrolls.
         Some(m) => row()
