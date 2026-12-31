@@ -359,19 +359,38 @@ fn an_agent_picked_with_at_starts_while_the_question_is_typed() {
 }
 
 #[test]
-fn an_agent_started_for_a_window_nobody_sent_from_ends_when_the_agents_change() {
-    let mut w = World::new(json!({}), json!({}));
+fn an_agent_started_for_a_window_nobody_sent_from_ends_with_the_window() {
+    let mut w = World::new(json!({}), json!({"default": [{"echo": true}]}));
     let mut app = second_agent_picked(&mut w);
+    assert!(app.rt.state.asks.has_named_link("second"));
     app.key(Key::Escape, Mods::default());
     assert!(!app.has("agent-window"));
+    assert!(!app.rt.state.asks.has_named_link("second"));
+
+    // Picked again, it starts again and answers.
+    app.typ(" @");
+    app.key(Key::Down, Mods::default());
+    app.key(Key::Enter, Mods::default());
+    app.typ("will it rain?");
+    app.key(Key::Enter, Mods::default());
+    app.until("the second agent answers", |s| {
+        s.asks
+            .answers
+            .get("answer:1")
+            .is_some_and(|a| a.status == Status::Done)
+    });
+    assert_eq!(app.answer("answer:1").body, "You asked: will it rain?");
+
+    // Once it has answered, a window closed without Send leaves it running for follow-ups.
+    app.rt.state.asks.warm_named("second");
+    app.rt.state.asks.release_named_spare();
     assert!(app.rt.state.asks.has_named_link("second"));
+
+    // A change of agents in Settings ends one opened ahead under the old settings.
+    app.rt.state.asks.warm_named("second");
     let roster = app.rt.state.roster.clone();
     app.rt.state.asks.set_roster(&roster);
     assert!(!app.rt.state.asks.has_named_link("second"));
-
-    // The next ask to it starts it again.
-    app.rt.state.asks.warm_named("second");
-    assert!(app.rt.state.asks.has_named_link("second"));
     app.quit();
 }
 

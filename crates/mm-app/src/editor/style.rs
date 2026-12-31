@@ -146,16 +146,23 @@ pub fn page<S: 'static>(
             }
         })
         .on_edit(move |s: &mut S| &mut access(s).doc)
-        .on_pill_press(move |s: &mut S, id, at, tx| {
+        .on_pill_press(move |s: &mut S, id, _, tx| {
             if task_state(id).is_some() {
                 return access(s).toggle_task(id);
             }
             if copy_image::picture(id).is_some() {
-                return press_picture(s, access, id, at, tx);
+                // The press stays the text's, so a drag from the picture selects text.
+                access(s).pressed_picture = Some(id.to_owned());
+                return false;
             }
             let a = attach(s);
             let folder = a.files.folder();
             attachments::press(folder.as_deref(), id, a.att, tx)
+        })
+        .on_pressing_change(move |s: &mut S, pressing, _| {
+            if !pressing {
+                access(s).release_picture();
+            }
         })
         .on_pill_secondary(move |s: &mut S, id, _, _| {
             // The menu that opens is the note's, with Copy Image in it (see `copy_image`).
@@ -212,30 +219,6 @@ fn picture_ring(ed: &Editor, dark: bool) -> Option<TextHighlight> {
             .vpad(RING)
             .radius(RING),
     )
-}
-
-/// A click on picture `id` selects it, so ⌘C copies it.
-fn press_picture<S: 'static>(
-    s: &mut S,
-    access: fn(&mut S) -> &mut Editor,
-    id: &str,
-    at: rune::PointerPress,
-    tx: &mut rune::Tx,
-) -> bool {
-    let ed = access(s);
-    if !ed.select_picture(id, None) {
-        return false;
-    }
-    ed.doc.focused = true;
-    tx.focus("note", false);
-    // Shown more than once, it's the one under the pointer.
-    if ed.doc.pills().filter(|(_, pill)| *pill == id).count() > 1 {
-        let id = id.to_owned();
-        tx.text_offset_at("note", at.x, at.y, move |s: &mut S, offset, _| {
-            access(s).select_picture(&id, offset);
-        });
-    }
-    true
 }
 
 /// Attaches `paths` at the caret, as a drop with no point does: the toolbar's Attach.
