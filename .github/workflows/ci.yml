@@ -49,7 +49,7 @@ jobs:
           rust=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             git diff --name-only --no-renames HEAD^1 HEAD | tee changed.txt
-            if [ -s changed.txt ] && ! grep -qvE '^([^/]+\.md|\.github/ISSUE_TEMPLATE/.*|\.github/workflows/mac-app\.yml|assets/icon/.*|assets/linux/.*|scripts/(make-icon\.py|bundle-mac\.sh|make-dmg\.sh|release-[a-z]+\.sh))$' changed.txt; then
+            if [ -s changed.txt ] && ! grep -qvE '^([^/]+\.md|\.github/ISSUE_TEMPLATE/.*|\.github/workflows/(mac-app|release-linux)\.yml|assets/icon/.*|assets/linux/.*|release-notes/.*|scripts/(make-icon\.py|bundle-mac\.sh|make-dmg\.sh|release-[a-z]+\.sh|try-linux\.sh))$' changed.txt; then
               rust=false
             fi
           fi

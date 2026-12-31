@@ -1,12 +1,12 @@
 # Making a release
 
-For maintainers. The Mac download comes first, then the [Linux](#linux) ones. For the Mac one you
-need a Mac with Apple silicon, Xcode's command line tools, the `rune` CLI (see
+For maintainers. You build the Mac download, and GitHub builds the [Linux](#linux) ones. For the Mac
+one you need a Mac with Apple silicon, Xcode's command line tools, the `rune` CLI (see
 [README.md](README.md#build-and-run)), an Apple Developer ID Application certificate and a notary
 profile in your keychain (`xcrun notarytool store-credentials`).
 
-1. Raise `version` in the root `Cargo.toml` in a pull request of its own, with `Cargo.lock`, and
-   merge it.
+1. Raise `version` in the root `Cargo.toml` in a pull request of its own, with `Cargo.lock` and what
+   changed in a few plain lines in `release-notes/<version>.md`, and merge it.
 2. Wait until **All checks** is green for that commit on `main`. That's the full run. If a newer push
    took its place, start one by hand: Actions › CI › Run workflow.
 3. Build the download. This signs it, sends it to Apple to be notarized, and checks the result, also
@@ -25,24 +25,31 @@ profile in your keychain (`xcrun notarytool store-credentials`).
 5. Make a draft release with the tag `mindmirror-<version>` on that commit. Attach both files from
    `dist/` under exactly their names: `mindmirror.dmg`, which the web page's download button and
    the app's updater get, and `mindmirror-update.json`, which tells the app there's a new version.
-   Without the second one, nobody is offered the update. Say what changed in a few plain lines.
-6. Build the Linux downloads from the same commit, as in [Linux](#linux), and attach both to the
-   same draft under the names the script gives them.
-7. Download all four files back from the draft and compare their SHA-256 with the ones the scripts
-   printed.
+   Without the second one, nobody is offered the update.
+6. Wait for the **Linux release** run on that commit. It adds the two Linux files and their SHA-256
+   to the draft, and puts the notes from `release-notes/` in it.
+7. Download the files back from the draft and compare their SHA-256: the Mac ones with what the
+   script printed, the Linux ones with `mindmirror-linux-x86_64.sha256`.
 8. Publish it as the latest release, not a pre-release. Then try the button on
    [the web page](https://rajparekhinc.com/mindmirror/).
 
 ## Linux
 
-You need Docker on a Linux computer with an Intel or AMD processor.
+GitHub builds these. The [Linux release](.github/workflows/release-linux.yml) workflow starts when a
+new version lands on `main`, installs and opens both files on Ubuntu, and waits up to three hours for
+the version's draft release to add them to. The draft has to point at the commit that raised the
+version. It never publishes anything. If it gave up before there was a draft, press **Re-run failed
+jobs**. To build another commit, or to start again: Actions › Linux release › Run workflow.
+
+To build them yourself, you need Docker on a Linux computer with an Intel or AMD processor:
 
 ```sh
 scripts/release-linux.sh
+scripts/try-linux.sh
 ```
 
-It builds the commit you have checked out, in Debian 11 so that the app starts on any distribution
-from 2020 or later, and leaves two files in `dist/`:
+The first builds the commit you have checked out, in Debian 11 so that the app starts on any
+distribution from 2020 or later, and leaves two files in `dist/`:
 
 - `mindmirror-linux-x86_64.deb` for Ubuntu, Debian and what's based on them. It installs with a
   double-click and brings the libraries the app looks for.
@@ -55,7 +62,7 @@ or has a folder of the building computer in it. Neither file is signed.
 The Linux version is a beta: say so in the release notes, with what hasn't been tried (see
 [README.md](README.md#install-on-linux-beta)), until people have used it on real desktops.
 
-Before you attach them, install the `.deb` on Ubuntu and the archive on Fedora, on a desktop: open
+When you can, install them on a desktop too, the `.deb` on Ubuntu and the archive on Fedora: open
 mindmirror from the apps menu, write a note, ask an agent, open the menu button's Licences, quit
 and open it again.
 
