@@ -221,10 +221,7 @@ fn cards_go_in_in_the_order_inserted_and_the_last_one_ends_the_answer() {
         at(&saved, "\"category\"") < at(&saved, "\"expense\""),
         "{saved}"
     );
-    assert!(
-        saved.starts_with("```a2ui\n"),
-        "in place of the prompt: {saved}"
-    );
+    assert!(saved.starts_with("make a card here for today's expense\n```a2ui\n"));
     assert!(saved.ends_with("```\nAfter\n"), "{saved}");
     assert!(!has(&rt, &format!("{id}/block")), "the answer is done");
     assert!(!has(&rt, "card-preview"));

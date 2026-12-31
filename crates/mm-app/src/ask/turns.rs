@@ -152,6 +152,8 @@ impl Asks {
     pub fn mark_note_edited(&mut self, id: &str) {
         if let Some(a) = self.answers.get_mut(id) {
             a.edited = true;
+            // Its card can be answered after the turn.
+            a.answered |= a.status == Status::Done;
         }
     }
 
@@ -541,10 +543,7 @@ impl Asks {
         let Some(r) = ed.doc.pills().find(|(_, p)| *p == id).map(|(r, _)| r) else {
             return false;
         };
-        let done = self
-            .answers
-            .get(id)
-            .is_some_and(|a| a.edited && a.replaces());
+        let done = self.answers.get(id).is_some_and(|a| a.edited && a.answered);
         let prompt = self.prompt_range(id, ed).filter(|_| done);
         self.stop(id);
         self.cancel_sign_in(id);

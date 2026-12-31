@@ -4,9 +4,10 @@
 use std::ops::Range;
 
 use mm_acp::PromptBlock;
+use rune::{Key, KeyEvent};
 
 use super::agents::short_name;
-use super::{Answer, AskId, Asks, Lookup, Mention, ThreadId, UNKNOWN_AGENT, is_answer};
+use super::{AskId, Asks, Lookup, Mention, ThreadId, UNKNOWN_AGENT, is_answer};
 use crate::editor::markdown::task_state;
 use crate::editor::{Editor, line_range};
 
@@ -197,9 +198,10 @@ impl Asks {
     }
 
     /// `line`'s text as a prompt an answer can take the place of ([`Answer::prompt_line`]): the
-    /// part before the answer anchored on it, if any. `None` where the line is more than what was
-    /// asked: code, a to-do, a line with a card, an image, a file or a table on it, or any line
-    /// while text is selected, as that is the note's own text.
+    /// part before the answer anchored on it, if any, with the `@agent`, `@note` and `@file` it
+    /// mentions. `None` where the line is more than what was asked: code, a heading, the note's
+    /// title (its first line with text), a to-do, a line with a card, a table, or an image or file
+    /// attached on it, or any line while text is selected, as that is the note's own text.
     pub(super) fn prompt_line(ed: &Editor, line: &Range<usize>) -> Option<String> {
         let doc = &ed.doc;
         let block = doc
@@ -207,7 +209,11 @@ impl Asks {
             .iter()
             .find(|p| p.range.start == line.start)
             .map(|p| p.block);
-        if doc.anchor != doc.focus || block == Some(rune::Block::Code) {
+        let title = doc.text[..line.start].trim().is_empty();
+        if doc.anchor != doc.focus
+            || title
+            || matches!(block, Some(rune::Block::Code | rune::Block::Heading(_)))
+        {
             return None;
         }
         let mut end = line.end;
@@ -234,13 +240,58 @@ impl Asks {
         (ed.doc.text[start..r.start] == *asked).then_some(start..r.start)
     }
 
-    /// The prompts out of sight: those whose answer is there in their place.
+    /// The prompts out of sight: those whose answer is there in their place. One the caret or the
+    /// selection is at shows, so nobody edits or deletes text they can't see.
     pub fn hidden_prompts(&self, ed: &Editor) -> Vec<Range<usize>> {
+        let (a, b) = (
+            ed.doc.anchor.min(ed.doc.focus),
+            ed.doc.anchor.max(ed.doc.focus),
+        );
         self.anchors(ed)
-            .filter(|(_, id)| self.answers.get(*id).is_some_and(Answer::replaces))
+            .filter(|(_, id)| self.answers.get(*id).is_some_and(|a| a.answered))
             .filter_map(|(_, id)| self.prompt_range(id, ed))
-            .filter(|r| r.start < r.end)
+            .filter(|r| r.start < r.end && (b < r.start || a > r.end))
             .collect()
+    }
+
+    /// A key that deletes, before the note takes it: Rune deletes text it hides as one piece, so
+    /// a prompt in `drawn` (those hidden in the last frame) could go without anyone seeing it.
+    /// True when the key was taken: at the prompt itself nothing is deleted, as the caret there
+    /// makes it show, and a key that deletes more than a letter takes only what's visible beside
+    /// it, the answer's mark or the line break.
+    pub fn delete_beside_hidden(drawn: &[Range<usize>], ed: &mut Editor, ev: &KeyEvent) -> bool {
+        let back = match ev.key {
+            Key::Backspace => true,
+            Key::Delete => false,
+            _ => return false,
+        };
+        let at = ed.doc.focus;
+        if ed.doc.anchor != at {
+            return false;
+        }
+        if drawn.iter().any(|h| h.start <= at && at <= h.end) {
+            return true;
+        }
+        let m = ev.mods;
+        if !(m.cmd || m.alt || m.ctrl) {
+            return false;
+        }
+        let beside = drawn.iter().find_map(|h| {
+            if back {
+                let mark = ed.doc.pills().find(|(r, _)| r.start == h.end)?.0;
+                (mark.end == at).then_some(mark)
+            } else {
+                (at + 1 == h.start).then_some(at..h.start)
+            }
+        });
+        let Some(r) = beside else { return false };
+        ed.doc.break_history_group();
+        ed.doc.undo_group(|d| {
+            d.set_selection(r.start, r.end);
+            d.insert("");
+        });
+        ed.doc.break_history_group();
+        true
     }
 
     /// Ranges to dim: each answered ask line, up to its anchor.

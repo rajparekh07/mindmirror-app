@@ -3,6 +3,7 @@
 
 use rune::{Key, KeyEvent, KeyPlatform, Tx};
 
+use crate::ask::Asks;
 use crate::mention_app::mention_keys;
 use crate::state::State;
 use crate::{ACTIONS, FIND_ACTS, open_find};
@@ -18,6 +19,10 @@ fn is_history_key(ev: &KeyEvent) -> bool {
 /// the note's history (before the editor can take it as Redo). While the @mention picker or the
 /// slash commands' menu is open, it takes Up, Down, Return, Tab and Esc first.
 pub(super) fn ask_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let ed = &mut s.notes.open_mut().editor;
+    if ed.doc.focused && Asks::delete_beside_hidden(&s.asks.hidden_drawn.borrow(), ed, ev) {
+        return true;
+    }
     if mention_keys(s, ev, tx) || commands::keys(s, ev, tx) {
         return true;
     }

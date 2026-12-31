@@ -9,11 +9,11 @@
 //! - ⌘Return asks with the caret's line as the question. A selection goes along as context.
 //! - The ask line dims and its anchor shows a small ✦ mark; the answer streams into the block.
 //! - The answer takes the place of a prompt asked with ⌘Return ([`Answer::prompt_line`]): once
-//!   it's there the prompt is out of sight ([`Asks::hidden_prompts`]), and Keep takes it out of the
-//!   note. Until Keep it's still the note's text, so Discard, a failed ask, the file and the next
+//!   it's there the prompt is out of sight ([`Asks::hidden_prompts`]), unless the caret goes to it,
+//!   and Keep takes it out of the note. Until Keep it's still the note's text, so Discard, a failed ask, the file and the next
 //!   run all have it. A prompt the user changed since shows again, and stays. The agent window and
 //!   slash commands ask about a line, so that line stays, and so does one that is more than a
-//!   prompt: a to-do, or one with a card, an image or a file.
+//!   prompt: the note's title, a heading, a to-do, or one with a card, an image or a file on it.
 //! - Keep writes the answer into the note, in its prompt's place or else under the ask line, as
 //!   one undoable edit, in the note's own formats (its Markdown is read with the editor's
 //!   converter). Discard removes the anchor (undo restores it). Fold shrinks the block to one line.
@@ -217,7 +217,8 @@ pub struct Answer {
     /// The ask line's text up to the answer's mark, as it was when it was asked with ⌘Return: the
     /// prompt, whose place the answer takes ([`Asks::prompt_range`]). `None` when the line stays.
     pub prompt_line: Option<String>,
-    /// A turn of this answer ended with something to keep, so it stands in its prompt's place.
+    /// A turn of this answer ended well with something to show for it (something to keep, or an
+    /// edit made to the note), so it stands in its prompt's place.
     pub answered: bool,
     /// An edit it proposed went into the note: the prompt did its work, so Discard doesn't bring
     /// it back.
@@ -335,11 +336,6 @@ impl Answer {
                 this_turn: true,
             });
         }
-    }
-
-    /// The answer stands in its prompt's place now: it has something to show for it.
-    pub fn replaces(&self) -> bool {
-        self.answered || (self.edited && !self.status.in_flight())
     }
 
     /// The agent changed a card that was in the note already.
@@ -604,6 +600,8 @@ pub struct Asks {
     /// Answers discarded since the app last looked: their cards' undo records go
     /// ([`crate::agent_ui::NoteUi::forget_inserted`]).
     pub discarded: Vec<AskId>,
+    /// The prompts of the open note hidden in the last frame drawn ([`Asks::hidden_prompts`]).
+    pub hidden_drawn: std::cell::RefCell<Vec<std::ops::Range<usize>>>,
     /// Turns from presses on a card, waiting for their thread: answer and prompt, oldest first.
     /// With the card the turn is about, when the user picked one.
     actions: std::collections::VecDeque<Action>,
@@ -815,6 +813,7 @@ impl Asks {
             set_up: Default::default(),
             skill_folder: None,
             discarded: Vec::new(),
+            hidden_drawn: Default::default(),
             actions: Default::default(),
             restart: None,
             default_agent: crate::mention::CLAUDE_CODE_ID.into(),

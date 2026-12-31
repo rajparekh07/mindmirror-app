@@ -102,6 +102,8 @@ pub(super) fn note(s: &State, look: &Look, text_w: f32) -> (El, Vec<El>) {
         .show_zoomed(ed, folder.as_deref(), text_w, look.zoom);
     show_faces(s, look, &mut shown);
     let chips = shown.clone();
+    let hidden = s.asks.hidden_prompts(ed);
+    s.asks.hidden_drawn.replace(hidden.clone());
     let mut field = editor::page(ed, look, &dim, &shown, editor_of, attachments_of)
         .pill_style(move |id| {
             if ask::is_answer(id) {
@@ -124,7 +126,7 @@ pub(super) fn note(s: &State, look: &Look, text_w: f32) -> (El, Vec<El>) {
         .conceal(
             editor::table_view::marks(&ed.doc)
                 .into_iter()
-                .chain(s.asks.hidden_prompts(ed)),
+                .chain(hidden.iter().cloned()),
         )
         // The text's own menu, with "Ask {agent}…" first: it opens the agent window.
         .field_menu(agent_window::note_menu, agent_window::pick_note_menu);

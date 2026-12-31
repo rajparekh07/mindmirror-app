@@ -14,6 +14,21 @@ fn hidden(rt: &Runtime<State>) -> Vec<String> {
         .collect()
 }
 
+fn redo(rt: &mut Runtime<State>) {
+    let mods = Mods {
+        cmd: true,
+        shift: true,
+        ..Mods::default()
+    };
+    key(rt, Key::Command('z'), mods);
+}
+
+/// Where the mark is in the note's text.
+fn mark_of(rt: &Runtime<State>) -> usize {
+    let doc = &rt.state.notes.open().editor.doc;
+    doc.text.find(MARK).expect("the mark")
+}
+
 /// `md` asked with ⌘Return after `needle`, answered with `answer`.
 fn answered(md: &str, needle: &str, answer: &str) -> (Runtime<State>, Sent) {
     let (mut rt, sent) = app(md);
@@ -80,6 +95,10 @@ fn keep_takes_the_prompt_out_and_undo_goes_back_a_step_at_a_time() {
         "the answer waits again"
     );
     assert_eq!(hidden(&rt), ["What should I pack?"]);
+    redo(&mut rt);
+    assert_eq!(md(&rt), "Trip\nLayers.\nAfter\n", "redo keeps it again");
+    assert!(rt.find("answer:1/block").is_none());
+    undo(&mut rt);
     undo(&mut rt);
     assert!(rt.find("answer:1/block").is_none());
     assert!(hidden(&rt).is_empty(), "just the prompt, as before asking");
@@ -151,8 +170,15 @@ fn text_typed_after_the_mark_is_not_the_prompt() {
 #[test]
 fn lines_that_are_more_than_a_prompt_stay() {
     for (note, needle) in [
-        ("- [ ] book flights\nAfter\n", "flights"),
-        ("![sea](N.assets/sea.png) where is this\nAfter\n", "this"),
+        ("Trip\n- [ ] book flights\nAfter\n", "flights"),
+        ("Trip\n## Ideas for the weekend\nAfter\n", "weekend"),
+        // The note's title.
+        ("What to pack\nAfter\n", "pack"),
+        ("\n\nWhat to pack\nAfter\n", "pack"),
+        (
+            "Trip\n![sea](N.assets/sea.png) where is this\nAfter\n",
+            "this",
+        ),
     ] {
         let (mut rt, _) = answered(note, needle, "Layers.");
         assert!(hidden(&rt).is_empty(), "{note}");
@@ -187,21 +213,20 @@ fn lines_that_are_more_than_a_prompt_stay() {
 
 #[test]
 fn an_answer_goes_in_wherever_the_prompt_was() {
-    assert_eq!(kept("What to pack?", "pack?"), "Layers.\n", "all there is");
     assert_eq!(kept("Trip\nWhat to pack?", "pack?"), "Trip\nLayers.\n");
     // One line stays the bullet or number its prompt was; more brings its own lines.
     assert_eq!(
         kept("- Shoes\n- What else?\n- Hat\n", "else?"),
         "- Shoes\n- Layers.\n- Hat\n"
     );
-    let (mut rt, _) = answered("- What else?\n- Hat\n", "else?", "Take:\n\n- Socks\n");
+    let (mut rt, _) = answered("Trip\n- What else?\n- Hat\n", "else?", "Take:\n\n- Socks\n");
     click(&mut rt, "answer:1/keep");
-    assert_eq!(md(&rt), "Take:\n\n- Socks\n- Hat\n");
+    assert_eq!(md(&rt), "Trip\nTake:\n\n- Socks\n- Hat\n");
 }
 
 #[test]
 fn a_follow_up_is_replaced_like_any_prompt() {
-    let (mut rt, sent) = answered("What to pack?\nAnd shoes?\n", "pack?", "Layers.");
+    let (mut rt, sent) = answered("Trip\nWhat to pack?\nAnd shoes?\n", "pack?", "Layers.");
     caret_after(&mut rt, "shoes?");
     cmd_return(&mut rt);
     text(&mut rt, "answer:2", "Trainers.");
@@ -211,7 +236,7 @@ fn a_follow_up_is_replaced_like_any_prompt() {
     assert_eq!(hidden(&rt), ["What to pack?", "And shoes?"]);
     click(&mut rt, "answer:1/keep");
     click(&mut rt, "answer:2/keep");
-    assert_eq!(md(&rt), "Layers.\nTrainers.\n");
+    assert_eq!(md(&rt), "Trip\nLayers.\nTrainers.\n");
 }
 
 #[test]
@@ -225,4 +250,112 @@ fn once_the_note_was_changed_as_asked_discard_takes_the_prompt_too() {
     undo(&mut rt);
     assert_eq!(md(&rt), note);
     assert!(rt.find("answer:1/block").is_some());
+}
+
+#[test]
+fn a_key_never_deletes_a_prompt_out_of_sight() {
+    let start = "Trip\n".len();
+    let plain = Mods::default();
+    let word = Mods {
+        alt: true,
+        ..Mods::default()
+    };
+    let line = Mods {
+        cmd: true,
+        ..Mods::default()
+    };
+    // The caret at the prompt, on either side of what's hidden, before a frame could show it.
+    for (k, after_it) in [(Key::Backspace, true), (Key::Delete, false)] {
+        for mods in [plain, word, line] {
+            let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
+            let at = if after_it { mark_of(&rt) } else { start };
+            rt.state.notes.open_mut().editor.doc.set_caret(at);
+            key(&mut rt, k.clone(), mods);
+            assert_eq!(md(&rt), TRIP, "{k:?} {mods:?}: nothing went");
+            assert!(hidden(&rt).is_empty(), "and the prompt shows");
+        }
+    }
+
+    // Now that it shows, the same key deletes a letter of it, as anywhere.
+    let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
+    let at = mark_of(&rt);
+    caret_to(&mut rt, at);
+    assert!(hidden(&rt).is_empty());
+    key(&mut rt, Key::Backspace, plain);
+    assert_eq!(md(&rt), "Trip\nWhat should I **pack**\nAfter\n");
+    let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
+    caret_to(&mut rt, start);
+    key(&mut rt, Key::Delete, plain);
+    assert_eq!(md(&rt), "Trip\nhat should I **pack**?\nAfter\n");
+
+    // Away from the line it goes out of sight again.
+    let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
+    caret_to(&mut rt, start + 3);
+    assert!(hidden(&rt).is_empty());
+    caret_to(&mut rt, 1);
+    assert_eq!(hidden(&rt), ["What should I pack?"]);
+}
+
+#[test]
+fn deleting_beside_a_hidden_prompt_takes_only_what_shows() {
+    let mods = |alt, cmd| Mods {
+        alt,
+        cmd,
+        ..Mods::default()
+    };
+    for m in [mods(false, false), mods(true, false), mods(false, true)] {
+        // After the mark: the mark goes, and with it the answer, so the prompt shows.
+        let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
+        key(&mut rt, Key::Backspace, m);
+        assert_eq!(md(&rt), TRIP, "{m:?}");
+        assert!(rt.find("answer:1/block").is_none(), "{m:?}");
+        undo(&mut rt);
+        assert!(rt.find("answer:1/block").is_some(), "{m:?}");
+
+        // At the end of the line above: the line break goes.
+        let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
+        caret_to(&mut rt, "Trip".len());
+        assert_eq!(hidden(&rt), ["What should I pack?"]);
+        key(&mut rt, Key::Delete, m);
+        assert_eq!(md(&rt), "TripWhat should I **pack**?\nAfter\n", "{m:?}");
+        assert!(hidden(&rt).is_empty(), "{m:?}");
+    }
+}
+
+#[test]
+fn a_failed_or_stopped_answer_leaves_the_prompt_after_an_edit_too() {
+    for stop in [true, false] {
+        let (mut rt, _) = app(TRIP);
+        caret_after(&mut rt, "pack?");
+        cmd_return(&mut rt);
+        rt.update(|s, _| s.asks.mark_note_edited("answer:1"));
+        if stop {
+            click(&mut rt, "answer:1/stop");
+        } else {
+            let error = AskError::Agent("overloaded".into());
+            let ask = "answer:1".into();
+            agent_says(&mut rt, FromAgent::Failed { ask, error });
+        }
+        assert!(hidden(&rt).is_empty(), "stopped: {stop}");
+        click(&mut rt, "answer:1/discard");
+        assert_eq!(md(&rt), TRIP, "stopped: {stop}");
+    }
+}
+
+#[test]
+fn an_answer_reopened_from_the_history_takes_its_prompts_place() {
+    let (mut rt, _) = answered(TRIP, "pack?", "Layers.");
+    click(&mut rt, "answer:1/discard");
+    rt.update(|s, _| {
+        let ed = &mut s.notes.open_mut().editor;
+        let id = s.asks.reopen(ed, "What should I pack?", "Layers.", None);
+        assert_eq!(id.as_deref(), Some("answer:2"));
+    });
+    settle(&mut rt);
+    assert_eq!(hidden(&rt), ["What should I pack?"]);
+    click(&mut rt, "answer:2/discard");
+    assert_eq!(md(&rt), TRIP);
+    undo(&mut rt);
+    click(&mut rt, "answer:2/keep");
+    assert_eq!(md(&rt), "Trip\nLayers.\nAfter\n");
 }
