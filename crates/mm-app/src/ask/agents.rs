@@ -292,6 +292,8 @@ impl Asks {
                 .map_or_else(|| roster.default.clone(), |a| a.name.clone());
             self.restart_agent(&roster.default, &name);
         }
+        // Opened with the old settings.
+        self.release_named_spare();
         let busy: std::collections::HashSet<String> = self
             .answers
             .values()
