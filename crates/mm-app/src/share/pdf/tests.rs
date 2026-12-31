@@ -239,10 +239,13 @@ fn blocks_read_like_the_editor_writes_them() {
             Block::Quote("f".into()),
             Block::Rule,
             Block::Code(vec!["code".into()]),
-            Block::Table(vec![
-                vec!["A".into(), "B".into()],
-                vec!["1 | 2".into(), "3".into()]
-            ]),
+            Block::Table(
+                vec![mm_ui::CellAlign::Start, mm_ui::CellAlign::End],
+                vec![
+                    vec!["A".into(), "B".into()],
+                    vec!["1 | 2".into(), "3".into()]
+                ]
+            ),
             Block::Blank,
             Block::Para("end".into()),
         ]
@@ -586,7 +589,7 @@ fn a_web_link_prints_as_its_words_and_a_web_image_as_its_name() {
 #[test]
 fn tables_are_read_as_the_editor_reads_them() {
     let table = |md: &str| match blocks(md).as_slice() {
-        [Block::Table(rows)] => rows.clone(),
+        [Block::Table(_, rows)] => rows.clone(),
         other => panic!("{md:?}: {other:?}"),
     };
     let ab = |rows: &[[&str; 2]]| -> Vec<Vec<String>> {
@@ -615,6 +618,179 @@ fn tables_are_read_as_the_editor_reads_them() {
             .iter()
             .all(|b| matches!(b, Block::Para(_)))
     );
+}
+
+/// Each piece of text on each page, with where it starts and its baseline.
+fn placed(pdf: &[u8]) -> Vec<Vec<(f32, f32, String)>> {
+    let pages = streams(pdf);
+    let pages = pages.iter().filter(|p| p.contains(" Tj ET"));
+    pages
+        .map(|p| {
+            p.lines()
+                .filter_map(|l| {
+                    let (head, rest) = l.split_once(" Td (")?;
+                    let mut at = head.rsplit(' ');
+                    let y = at.next()?.parse().ok()?;
+                    let x = at.next()?.parse().ok()?;
+                    Some((x, y, unescape(&rest[..rest.rfind(") Tj")?])))
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Where `text` starts and ends on the first page, set in `face` as a table's cell.
+fn cell_at(page: &[(f32, f32, String)], text: &str, face: Face) -> (f32, f32) {
+    let (x, ..) = page
+        .iter()
+        .find(|(.., t)| t == text)
+        .unwrap_or_else(|| panic!("{text:?} is on the page: {page:?}"));
+    (*x, x + width(&win_ansi(text), face, CELL))
+}
+
+#[test]
+fn table_columns_line_up_as_the_note_shows_them() {
+    let pdf = to_pdf(
+        "Note",
+        "| Left | Middle one | Right one | Amount |\n\
+         | --- | :-: | --: | --- |\n\
+         | a | b | c | 9.50 |\n\
+         | aaaa | bbbb | cccc | 1,200 |",
+    );
+    let page = &placed(&pdf)[0];
+    let at = |t, header: bool| cell_at(page, t, if header { Face::Bold } else { Face::Regular });
+    let near = |a: f32, b: f32| (a - b).abs() < 0.05;
+    assert!(near(at("Left", true).0, at("a", false).0));
+    let middle = |(a, b): (f32, f32)| (a + b) / 2.0;
+    assert!(near(middle(at("Middle one", true)), middle(at("b", false))));
+    assert!(near(middle(at("b", false)), middle(at("bbbb", false))));
+    assert!(near(at("Right one", true).1, at("c", false).1));
+    assert!(near(at("c", false).1, at("cccc", false).1));
+    // Nobody said how the amounts line up: numbers go at the end, as in the note.
+    assert!(near(at("9.50", false).1, at("1,200", false).1));
+    assert!(near(at("Amount", true).1, at("1,200", false).1));
+}
+
+#[test]
+fn a_long_tables_header_is_on_every_page() {
+    let mut md = String::from("| Day | Plan |\n|---|---|\n");
+    for i in 0..120 {
+        md.push_str(&format!("| d{i} | p{i} |\n"));
+    }
+    let pdf = to_pdf("Note", &md);
+    let pages = placed(&pdf);
+    assert!(pages.len() >= 3);
+    for (i, page) in pages.iter().enumerate() {
+        let words: Vec<&str> = page.iter().map(|(.., t)| t.as_str()).collect();
+        assert_eq!(words[..2], ["Day", "Plan"], "page {}", i + 1);
+        assert!(words[2].starts_with('d'), "then its rows");
+        for (_, y, t) in page {
+            assert!(
+                *y > MARGIN_BOTTOM - 0.1 || t.contains(" of "),
+                "{t:?} in the margin"
+            );
+        }
+    }
+    let all: Vec<String> = pages.concat().into_iter().map(|(.., t)| t).collect();
+    for i in 0..120 {
+        assert_eq!(all.iter().filter(|t| **t == format!("d{i}")).count(), 1);
+    }
+}
+
+#[test]
+fn a_tables_header_is_never_left_alone_at_the_foot_of_a_page() {
+    for lines in 38..48 {
+        let md = format!(
+            "{}\n| Day | Plan |\n|---|---|\n| Fri | walk |",
+            "x\n".repeat(lines)
+        );
+        let pages = placed(&to_pdf("Note", &md));
+        let on = |t: &str| pages.iter().position(|p| p.iter().any(|(.., w)| w == t));
+        assert_eq!(on("Day"), on("Fri"), "after {lines} lines");
+    }
+}
+
+#[test]
+fn a_very_tall_row_prints_once_with_no_header_squeezed_in() {
+    let tall = "word ".repeat(2000);
+    let md = format!("| {tall} | A |\n|---|---|\n| {tall} | b |\n| c | d |");
+    let pdf = to_pdf("Note", &md);
+    check_xref(&pdf);
+    let words = drawn(&pdf);
+    assert_eq!(words.iter().filter(|w| *w == "A").count(), 1);
+    assert_eq!(words.iter().filter(|w| *w == "b").count(), 1);
+    assert_eq!(words.iter().filter(|w| *w == "d").count(), 1);
+}
+
+#[test]
+fn a_very_wide_table_prints_in_parts_with_whole_words() {
+    let names: Vec<String> = (0..20).map(|c| format!("Heading{c}")).collect();
+    let cells: Vec<String> = (0..20).map(|c| format!("value{c}")).collect();
+    let md = format!(
+        "| {} |\n|{}\n| {} |",
+        names.join(" | "),
+        "---|".repeat(20),
+        cells.join(" | ")
+    );
+    let pdf = to_pdf("Note", &md);
+    let page = &placed(&pdf)[0];
+    let count = |t: &str| page.iter().filter(|(.., w)| w == t).count();
+    for t in names[1..].iter().chain(&cells[1..]) {
+        assert_eq!(count(t), 1, "{t} prints once, whole");
+    }
+    let parts = count("Heading0");
+    assert!(parts > 1, "in parts");
+    assert_eq!(count("value0"), parts, "each says which row it is");
+    for (x, _, t) in page {
+        assert!(x + width(&win_ansi(t), Face::Bold, CELL) <= MARGIN_X + CONTENT_W + 0.1);
+    }
+}
+
+#[test]
+fn columns_share_a_page_they_dont_fit() {
+    use super::layout::{Column, in_parts, share_width};
+    let column = |least: f32, natural: f32| Column {
+        at: 0,
+        align: mm_ui::CellAlign::Start,
+        least,
+        natural,
+    };
+    let sum = |w: &[f32]| w.iter().sum::<f32>();
+    // They fit: each gets what it asks for.
+    let fits = [column(30.0, 40.0), column(30.0, 90.0)];
+    assert_eq!(share_width(&fits, 400.0), [40.0, 90.0]);
+    // They don't: the narrower ones keep theirs, and the long one gets the rest.
+    let long = [
+        column(30.0, 40.0),
+        column(30.0, 120.0),
+        column(50.0, 2000.0),
+    ];
+    let w = share_width(&long, 400.0);
+    assert!(
+        (w[0] - 40.0).abs() < 0.1 && (w[1] - 120.0).abs() < 0.1,
+        "{w:?}"
+    );
+    assert!(sum(&w) <= 400.0 && sum(&w) > 399.0, "{w:?}");
+    // No column goes under its least, and every part fits with the first column in it.
+    let many: Vec<Column> = (0..30)
+        .map(|at| Column {
+            at,
+            ..column(60.0, 300.0)
+        })
+        .collect();
+    let parts = in_parts(&many, 400.0);
+    for p in &parts {
+        assert_eq!(p[0].at, 0);
+        let w = share_width(p, 400.0);
+        assert!(sum(&w) <= 400.1 && w.iter().all(|w| *w >= 60.0), "{w:?}");
+    }
+    let shown: Vec<usize> = parts
+        .iter()
+        .flat_map(|p| p[1..].iter().map(|c| c.at))
+        .collect();
+    assert_eq!(shown, (1..30).collect::<Vec<_>>());
+    assert!(in_parts(&[], 400.0).is_empty());
+    assert_eq!(in_parts(&[column(60.0, 60.0)], 400.0).len(), 1);
 }
 
 #[test]
@@ -651,12 +827,29 @@ fn code_keeps_its_indentation_and_spacing() {
             .collect()
     };
     let all: Vec<String> = lines.iter().map(text).collect();
+    assert!(
+        all.iter()
+            .all(|l| l.starts_with("    w") || l.starts_with("    end"))
+    );
     assert!(all[0].starts_with("    word  word  "), "{all:?}");
     assert!(all.iter().all(|l| !l.trim().starts_with("ord")), "{all:?}");
     for l in &lines {
         let (x, last) = l.last().unwrap();
         assert!(x + last.width(CODE) <= CONTENT_W + 0.01);
     }
+}
+
+#[test]
+fn code_indented_past_half_the_page_wraps_to_its_start() {
+    let deep = format!("{}{}", " ".repeat(60), "word ".repeat(20));
+    let lines = wrap_code(&deep, CODE, CONTENT_W, &mut Fallback::files(Vec::new()));
+    let starts = |l: &Vec<(f32, super::text::Span)>| {
+        let text = &l[0].1.text;
+        text.iter().take_while(|b| **b == b' ').count()
+    };
+    assert_eq!(starts(&lines[0]), 60);
+    assert!(lines.len() > 1);
+    assert!(lines[1..].iter().all(|l| starts(l) == 0));
 }
 
 #[test]

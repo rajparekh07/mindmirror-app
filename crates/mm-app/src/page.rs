@@ -414,7 +414,8 @@ fn window(s: &State, cx: &mut Cx<State>, dark: bool, chrome: &Chrome) -> El {
     let shown_board = board::showing(&open.ui)
         .filter(|_| s.history_view.is_none())
         .map(|sf| {
-            let ui_look = mm_ui::Look::new(dark).width(text_w);
+            let look = look.zoomed(s.zoom.level());
+            let ui_look = card_look(s, &look).width(text_w);
             if mm_ui::board::board_of(sf).is_some() {
                 let view = board::view_of(&open.ui, &open.editor);
                 mm_ui::render::board(&view, &open.ui.ui, &sf.id, &ui_look, ui_of)

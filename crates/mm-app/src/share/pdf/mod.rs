@@ -38,6 +38,12 @@ const BODY: f32 = 11.0;
 const BODY_LH: f32 = 15.5;
 const CODE: f32 = 9.5;
 const CODE_LH: f32 = 13.0;
+/// Table cells: their text, its lines and the space at each side.
+const CELL: f32 = 10.0;
+const CELL_LH: f32 = 14.0;
+const CELL_PAD: f32 = 6.0;
+/// The longest word a table's column always makes room for; a longer one may break.
+const MAX_WORD_W: f32 = 50.0;
 /// Heading sizes for `#` to `######`.
 const HEADINGS: [f32; 6] = [20.0, 16.0, 13.5, 12.0, 11.0, 11.0];
 /// Indent per list level.
