@@ -5,12 +5,14 @@ use std::cell::RefCell;
 use rune::color::oklch;
 use rune::tok;
 use rune::{
-    Block, Color, El, InlineImage, Pixels, RichStyle, Span, TextEdit, TextStyle, text_input,
+    Block, Color, El, InlineImage, Pixels, RichStyle, Span, TextEdit, TextHighlight, TextStyle,
+    text_input,
 };
 
 use super::Editor;
 use super::attach::{Attach, attach_clipboard, attach_paths};
 use super::attachments::{self, Shown};
+use super::copy_image;
 use super::markdown::task_state;
 
 /// Body text: 15 pt on a 22 pt line, as Notes' default size on macOS reads.
@@ -25,6 +27,9 @@ const BOX: f32 = 16.0;
 const GAP: f32 = 7.0;
 /// Pixels per point in the checkbox images (sharp at 2x and 3x), doubled when zoomed past 1.5.
 const RES: f32 = 3.0;
+
+/// How wide the outline of a selected picture is.
+const RING: f32 = 3.0;
 
 /// The page's colours for one appearance.
 #[derive(Clone, Copy, Debug)]
@@ -127,6 +132,7 @@ pub fn page<S: 'static>(
         .code_padding(look.z(10.0), look.z(6.0))
         .code_spacing(look.z(4.0))
         .spans(merge_spans(heading_spans(&ed.doc, look.zoom), extra))
+        .text_highlights(picture_ring(ed, dark))
         .pill_inline_image(move |id| {
             task_state(id)
                 .map(|done| checkbox(dark, done, zoom))
@@ -144,18 +150,45 @@ pub fn page<S: 'static>(
             if task_state(id).is_some() {
                 return access(s).toggle_task(id);
             }
+            if copy_image::picture(id).is_some() {
+                // The press stays the text's, so a drag from the picture selects text.
+                access(s).pressed_picture = Some(id.to_owned());
+                return false;
+            }
             let a = attach(s);
             let folder = a.files.folder();
             attachments::press(folder.as_deref(), id, a.att, tx)
         })
+        .on_pressing_change(move |s: &mut S, pressing, _| {
+            if !pressing {
+                access(s).release_picture();
+            }
+        })
+        .on_pill_secondary(move |s: &mut S, id, _, _| {
+            // The menu that opens is the note's, with Copy Image in it (see `copy_image`).
+            if let Some(id) = copy_image::picture(id) {
+                let a = attach(s);
+                a.ed.select_picture(id, None);
+                a.att.menu_picture = Some(id.to_owned());
+            }
+            false
+        })
+        .on_input_copy(move |s: &mut S, _, _| copy_image::copy_selection(&mut attach(s)))
         .on_input_paste(move |s: &mut S, content, _| {
             let mut a = attach(s);
-            match attach_clipboard(a.ed, a.files.as_mut(), content) {
+            let done = copy_image::paste(&mut a, content)
+                .or_else(|| attach_clipboard(a.ed, a.files.as_mut(), content));
+            match done {
                 Some(done) => {
                     a.att.notice = notice(done.problems);
                     true
                 }
-                None => false,
+                None => {
+                    if !content.text().is_empty() {
+                        a.ed.part_from_table();
+                    }
+                    false
+                }
             }
         })
         .on_drop_files(move |s: &mut S, paths, tx| {
@@ -177,6 +210,20 @@ pub fn page<S: 'static>(
     let field =
         super::table_view::add_tables(field, &ed.doc, Some(&ed.cell), look, Some(access), "");
     field.conceal(super::table_view::marks(&ed.doc))
+}
+
+/// The yellow outline of the selected picture, as in Notes: the text's own selection colour is
+/// painted behind the picture, where it can't be seen.
+fn picture_ring(ed: &Editor, dark: bool) -> Option<TextHighlight> {
+    let (range, _) = ed.selected_picture().filter(|_| ed.doc.focused)?;
+    let yellow = oklch(if dark { 0.83 } else { 0.8 }, 0.165, 88.0);
+    Some(
+        TextHighlight::new(range, Color::TRANSPARENT)
+            .ring(yellow, RING)
+            .pad(RING)
+            .vpad(RING)
+            .radius(RING),
+    )
 }
 
 /// Attaches `paths` at the caret, as a drop with no point does: the toolbar's Attach.
@@ -201,11 +248,7 @@ fn drop_at<S>(
     a.ed.doc.focused = true;
     if let Some(at) = offset.filter(|&at| a.ed.doc.text.is_char_boundary(at)) {
         // Never inside a chip's label: after the chip instead.
-        let at =
-            a.ed.doc
-                .pills()
-                .find(|(r, _)| r.start < at && at < r.end)
-                .map_or(at, |(r, _)| r.end);
+        let at = a.ed.beside_pill(at);
         a.ed.doc.set_caret(at);
     }
     let done = attach_paths(a.ed, a.files.as_mut(), paths);

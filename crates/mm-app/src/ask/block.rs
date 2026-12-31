@@ -561,11 +561,13 @@ pub fn answer_block<S: 'static>(
     actions = actions.child(icon_button(
         format!("{id}/discard"),
         "Discard",
-        if a.changed_card() {
+        crate::desktop::words(if a.changed_card() {
             "Discard: put the card back as it was (⌘Z undoes this)"
+        } else if a.prompt_line.is_some() && a.answered && !a.edited {
+            "Discard: remove the answer and show your prompt again (⌘Z undoes this)"
         } else {
             "Discard: remove the answer (⌘Z brings it back)"
-        },
+        }),
         &CROSS_ICON,
         look,
         move |s: &mut S, _: &mut Tx| {

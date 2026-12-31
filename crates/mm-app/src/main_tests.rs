@@ -356,3 +356,91 @@ fn a_long_note_scrolls_and_keeps_the_caret_in_view() {
 fn rune_is_built_with_the_systems_file_dialogs() {
     let _system: fn() -> rune::FileDialogs = rune::FileDialogs::native;
 }
+
+/// A window running the app's own frames, as it does when it opens on one note with `text`.
+fn opened(text: &str) -> Runtime<State> {
+    let mut s = State {
+        focus_note: true,
+        ..State::default()
+    };
+    s.notes.open_mut().editor = Editor::from_markdown(text);
+    let mut rt = rt(s);
+    test_support::polled_frames(&mut rt);
+    rt
+}
+
+fn click(rt: &mut Runtime<State>, x: f32, y: f32) {
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    test_support::polled_frames(rt);
+}
+
+fn note_text(rt: &Runtime<State>) -> String {
+    rt.state.notes.open().editor.doc.text.clone()
+}
+
+#[test]
+fn typing_right_after_the_app_opens_goes_into_the_note() {
+    let mut rt = opened("");
+    test_support::typ(&mut rt, "milk", 1);
+    assert_eq!(note_text(&rt), "milk");
+}
+
+#[test]
+fn a_click_on_the_empty_page_puts_the_caret_at_the_notes_end() {
+    for (text, then) in [("", "eggs"), ("Shopping\nmilk", "Shopping\nmilkeggs")] {
+        let rt = opened(text);
+        let [x, y, w, h] = rt.presented("note").expect("the note").0;
+        for (px, py) in [
+            (x + w / 2.0, y + h + 5.0),
+            (x + w / 2.0, 660.0),
+            // Left of the text too.
+            (x - 20.0, 600.0),
+        ] {
+            let mut rt = opened(text);
+            rt.click("search");
+            test_support::polled_frames(&mut rt);
+            click(&mut rt, px, py);
+            test_support::typ(&mut rt, "eggs", 1);
+            assert_eq!(note_text(&rt), then, "clicked at {px}, {py}");
+            assert_eq!(rt.state.query.text, "");
+        }
+    }
+}
+
+#[test]
+fn a_click_under_a_table_leaves_its_cell() {
+    let mut rt = opened("| a | b |\n| --- | --- |\n| c | d |\n\nafter");
+    assert!(editor_of(&mut rt.state).open_cell(0, 0, 0));
+    test_support::polled_frames(&mut rt);
+    click(&mut rt, 700.0, 660.0);
+    test_support::typ(&mut rt, "!", 1);
+    assert!(rt.state.notes.open().editor.cell.at.is_none());
+    assert!(note_text(&rt).ends_with("after!"), "{}", note_text(&rt));
+}
+
+/// The search field and the list keep the keys typed after a click on them.
+#[test]
+fn keys_meant_for_the_search_field_dont_go_into_the_note() {
+    let mut rt = opened("Shopping");
+    rt.click("search");
+    test_support::polled_frames(&mut rt);
+    test_support::typ(&mut rt, "shop", 1);
+    assert_eq!(rt.state.query.text, "shop");
+    assert_eq!(note_text(&rt), "Shopping");
+}
+
+/// With Settings open when the window starts, nothing goes into the note behind them.
+#[test]
+fn a_note_behind_settings_doesnt_take_the_keys() {
+    let mut s = State {
+        focus_note: true,
+        ..State::default()
+    };
+    s.prefs.open = true;
+    let mut rt = rt(s);
+    test_support::polled_frames(&mut rt);
+    test_support::typ(&mut rt, "x", 1);
+    assert_eq!(note_text(&rt), "");
+}

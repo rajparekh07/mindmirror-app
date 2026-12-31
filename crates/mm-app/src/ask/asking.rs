@@ -8,6 +8,7 @@ use mm_acp::PromptBlock;
 use super::agents::short_name;
 use super::launch::ready_folder;
 use super::line::{mention_blocks, tidy_request};
+use super::mark::Mark;
 use super::{
     Answer, AskEvent, Asks, CardAsk, Earlier, LINE_LEAD, Lookup, MARK, NoLookup, PREFIX, Request,
     ThreadId, ToAgent, permissions, prompt_with, without_cards,
@@ -106,6 +107,11 @@ impl Asks {
         };
         let at = floor_char(&ed.doc.text, at);
         let line = line_range(&ed.doc.text, at);
+        // With a request of its own, the line is only what it's about.
+        let prompt_line = match &request {
+            Some(_) => None,
+            None => Self::prompt_line(ed, &line),
+        };
         let line_text = Self::question(ed, &line);
         let (question, line_context) = match request {
             Some(r) => (r, (!line_text.is_empty()).then_some(line_text)),
@@ -195,6 +201,10 @@ impl Asks {
         }
         let spare = match (first, &agent, resuming) {
             (true, None, false) => self.spare.take(),
+            (true, Some((id, _)), _) => self
+                .spare_named
+                .take_if(|(agent, _)| agent == id)
+                .map(|(_, t)| t),
             _ => None,
         };
         let thread = thread.or(loaded_ahead).or(spare).unwrap_or_else(|| {
@@ -208,7 +218,8 @@ impl Asks {
             if let Some(mcp) = &mut self.mcp {
                 mcp.move_to(thread, &self.note);
             }
-            self.rewarm = true;
+            // The default agent's was taken: open the next.
+            self.rewarm |= agent.is_none();
         }
         self.thread_notes
             .entry(thread)
@@ -262,24 +273,31 @@ impl Asks {
 
         let id = format!("{PREFIX}{}", self.next_answer);
         self.next_answer += 1;
-        let at = match &existing {
-            Some((r, _)) => r.start,
-            None => line.end,
-        };
-        let replace = existing.as_ref().map_or(at..at, |(r, _)| r.clone());
+        let mark = Mark::of(&ed.doc, &line);
+        let mut own_line = existing.is_none() && matches!(mark, Mark::Below(_));
+        let mut at = line.end;
         ed.doc.break_history_group();
-        ed.doc.undo_group(|d| {
-            d.set_selection(replace.start, replace.end);
-            d.insert_pill(id.clone(), MARK);
+        ed.doc.undo_group(|d| match &existing {
+            Some((r, _)) => {
+                at = r.start;
+                d.set_selection(r.start, r.end);
+                d.insert_pill(id.clone(), MARK);
+            }
+            None => at = mark.put(d, &id),
         });
         ed.doc.break_history_group();
         ed.doc.set_caret(at + MARK.len());
 
         let mut answer = Answer::new(thread, prompt.clone());
         answer.notes = missing;
+        answer.prompt_line = prompt_line;
         for c in cards {
             answer.lend(c);
         }
+        if let Some((_, was)) = &existing {
+            own_line = self.answers.get(was).is_some_and(|a| a.own_line);
+        }
+        answer.own_line = own_line;
         self.answers.insert(id.clone(), answer);
         self.answer_agent.insert(id.clone(), self.rule_agent(&id));
         self.log.record(&AskEvent::Asked {
@@ -416,6 +434,59 @@ impl Asks {
         }
         self.send(ToAgent::Warm { thread });
         self.spare = Some(thread);
+    }
+
+    /// The agent window opened for `agent` and the user is typing: start that agent and open the
+    /// session its next new thread takes, so Send doesn't wait for either. The default agent has
+    /// its own ([`Asks::warm_up`]). One agent at a time, while its window is open.
+    pub fn warm_named(&mut self, agent: &str) {
+        if !self.warm
+            || agent == self.running_default()
+            || self.spare_named.as_ref().is_some_and(|(a, _)| a == agent)
+        {
+            return;
+        }
+        self.release_named_spare();
+        let thread = self.next_thread;
+        self.next_thread += 1;
+        self.thread_agent.insert(thread, agent.to_owned());
+        // No note until the ask takes it, like the default agent's.
+        self.thread_notes.insert(thread, String::new());
+        self.set_up(thread);
+        if self.mcp.is_some() && !self.set_up.contains(&thread) {
+            self.forget_spare(thread);
+            return;
+        }
+        self.send(ToAgent::Warm { thread });
+        self.spare_named = Some((agent.to_owned(), thread));
+    }
+
+    /// The agent window closed: closes the session [`Asks::warm_named`] opened for it, if no ask
+    /// took it. An agent started only for it ends too.
+    pub(crate) fn release_named_spare(&mut self) {
+        let Some((agent, thread)) = self.spare_named.take() else {
+            return;
+        };
+        let asked = self
+            .answers
+            .values()
+            .any(|a| self.thread_agent.get(&a.thread) == Some(&agent));
+        if asked {
+            self.send(ToAgent::Release { thread });
+        } else {
+            self.named_links.remove(&agent);
+        }
+        self.forget_spare(thread);
+    }
+
+    /// Drops what the app keeps for `thread`, opened ahead and never asked in.
+    fn forget_spare(&mut self, thread: ThreadId) {
+        self.thread_agent.remove(&thread);
+        self.thread_notes.remove(&thread);
+        self.set_up.remove(&thread);
+        if let Some(mcp) = &mut self.mcp {
+            mcp.forget(thread);
+        }
     }
 
     /// Before `thread`'s first ask reaches the link: how to open its session, with

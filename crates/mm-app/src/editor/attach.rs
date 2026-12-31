@@ -74,6 +74,8 @@ pub struct Attach<'a> {
     pub ed: &'a mut Editor,
     pub att: &'a mut super::attachments::Attachments,
     pub files: Box<dyn NoteFiles + 'a>,
+    /// The open note, to know it again; `None` when nothing can be pasted into it.
+    pub note: Option<crate::notes::NoteId>,
 }
 
 /// What came of attaching: what went in, and a line for each file that didn't.

@@ -27,6 +27,7 @@ mod images;
 mod look;
 mod state;
 pub mod table;
+pub mod widths;
 
 pub use board::{BOARD_KEY, board, board_card_key, board_column_key};
 pub use canvas::{

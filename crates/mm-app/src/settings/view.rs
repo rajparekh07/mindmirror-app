@@ -170,6 +170,8 @@ pub struct Room {
     pub h: f32,
     /// What the window's own buttons take of its top left corner.
     pub leading: f32,
+    /// What they take of its top right corner, as GNOME's close button does; 0 on a Mac.
+    pub trailing: f32,
     /// Increase Contrast is on.
     pub contrast: bool,
 }
@@ -275,7 +277,10 @@ fn panel(s: &State, c: &Chrome, dark: bool, room: Room) -> El {
             true => crate::shell::bar_start(room.leading, 16.0),
             false => 16.0,
         })
-        .pr(16.0)
+        .pr(match fills {
+            true => crate::shell::bar_end(room.trailing, 16.0),
+            false => 16.0,
+        })
         .gap(12.0)
         .center_y()
         .window_drag()

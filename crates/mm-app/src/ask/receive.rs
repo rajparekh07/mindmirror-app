@@ -266,6 +266,7 @@ impl Asks {
                     }
                     StopReason::EndTurn | StopReason::Other => Status::Done,
                 };
+                a.answered |= a.status == Status::Done && (a.can_keep() || a.edited);
                 let (status, thread) = (a.status.clone(), a.thread);
                 // Only an answer the agent says it finished goes in by itself. One cut short (out
                 // of tokens or turns), or ended for a reason this version doesn't know (a newer

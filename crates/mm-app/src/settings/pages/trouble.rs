@@ -14,8 +14,8 @@ pub(super) fn trouble(
     whose: Whose,
 ) -> Option<El> {
     let out = col().key("trouble").w_full().gap(10.0);
-    let says = |words: String| {
-        text(words)
+    let says = |what: String| {
+        text(what)
             .key("trouble-what")
             .role("status")
             .font(BODY)
@@ -39,9 +39,12 @@ pub(super) fn trouble(
                     c,
                     "trouble-hint",
                     format!(
-                        "{} mindmirror looked in your shell's PATH, Homebrew, nvm and \
-                         ~/.local/bin.",
-                        install_hint(a, program)
+                        "{} {}",
+                        install_hint(a, program),
+                        words(
+                            "mindmirror looked in your shell's PATH, Homebrew, nvm and \
+                             ~/.local/bin."
+                        )
                     ),
                 )),
         ),
@@ -81,9 +84,9 @@ pub(super) fn trouble(
                      again. You can also ask another agent with @."
                 }
             };
-            let mut out = out
-                .child(says(what.clone()))
-                .child(small(c, "trouble-hint", next));
+            let mut out =
+                out.child(says(what.clone()))
+                    .child(small(c, "trouble-hint", words(next)));
             if let Some(log) = log {
                 out = out.child(output(s, c, log));
             }
@@ -188,17 +191,19 @@ pub(super) fn sign_in(
                 }
             })));
     }
-    let words = if !si.methods.is_empty() {
+    let how = if !si.methods.is_empty() {
         format!("Pick how you want to sign in. {name} does the rest, and this page follows along.")
     } else if let Some(p) = preset_of(a) {
-        p.sign_in.to_owned()
+        words(p.sign_in).into_owned()
     } else {
-        "Sign in to it the way its maker says, often by running it once in Terminal, then test \
-         again."
-            .into()
+        words(
+            "Sign in to it the way its maker says, often by running it once in Terminal, then \
+             test again.",
+        )
+        .into_owned()
     };
     out = out.child(
-        text(words)
+        text(how)
             .key("trouble-what")
             .role("status")
             .font(BODY)

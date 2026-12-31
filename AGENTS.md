@@ -5,7 +5,8 @@ GPU-rendered UI framework. Every check you need runs headless on Linux; you neve
 
 ## Before you hand work back
 
-Run all of these and keep them green. CI (`.github/workflows/ci.yml`) runs the same steps.
+Run what your change can affect and keep all of these green. CI (`.github/workflows/ci.yml`) runs the
+same steps on every pull request.
 
 ```sh
 cargo fmt --all --check
@@ -38,8 +39,8 @@ the PNGs it writes in `assets/icon/mindmirror.iconset`.
 ## Pull requests
 
 Every PR is reviewed against [REVIEW.md](REVIEW.md) by someone who didn't write it. Merge your own PR
-only when the newest review says `Review: approved at <your head sha>` and CI on that commit is
-green. Put a "Not verified" list in the description for anything you couldn't check here.
+only when a maintainer has approved your head commit and **All checks** is green on it. Put a "Not
+verified" list in the description for anything you couldn't check here.
 
 ## Checking UI headless
 
@@ -65,7 +66,8 @@ prompt, the first text in the answer and the end. To time a real agent's own sta
 outside the app: `cargo run -p mm-acp --example acp_timing -- npx -y <adapter>`. The app starts the
 default agent when the window opens and keeps one session open ahead of the next new question
 (`Asks::warm`), and loads the open note's earlier session before its first ask of the run
-(`State::warm_resume`); the end-to-end test `timing_of_asks` (ignored) compares that with `WARM=0`.
+(`State::warm_resume`). An agent other than the default starts when the agent window opens for it
+(`Asks::warm_named`). The end-to-end test `timing_of_asks` (ignored) compares that with `WARM=0`.
 
 ## Where things go
 
@@ -74,6 +76,9 @@ default agent when the window opens and keeps one session open ahead of the next
   Slash commands are in `src/commands.rs`, and the built-in ones with their prompts in
   `src/commands/builtin.rs`: name tools, components and Canvas functions there in backticks, so
   the test that checks they exist sees them.
+  Write what the window says as a Mac reads it ("Settings (⌘,)") and pass it through
+  `desktop::words`, which gives it a PC's keys on Linux. Headless renders and tests show the Mac's
+  window on any computer; `desktop::show_linux` (the `linux*` scenes) shows the Linux one.
 - `crates/mm-acp`: ACP client (agent-client-protocol 5.9, ACP protocol v1). Starts the agent
   over stdio, opens sessions, sends prompts, streams updates. No UI code.
 - `crates/mm-ui`: turns A2UI v1.0 (a subset) into rune-kit elements, for the

@@ -1,51 +1,46 @@
 # Reviewing pull requests
 
-Every pull request is reviewed against this page. Its author merges it once the reviewer has
-approved it and the checks pass.
+Every pull request is reviewed against this page. Its author merges it once a maintainer has
+approved it and its checks are green.
 
 ## Who reviews
 
-- A reviewer who didn't write the PR. Often that's an agent run by a maintainer.
-- A maintainer's agents write and review from the maintainer's own GitHub account, and GitHub won't
-  let an account approve its own PR. So the verdict is the first line of a review comment, whoever
-  reviews:
-  - `Review: approved at <head sha>`
-  - `Review: changes requested at <head sha>`, followed by numbered findings.
-- Anyone can comment here, so a verdict counts only from a maintainer or an approved contributor.
+- Someone who didn't write the PR. Often that's an agent run by a maintainer.
+- Anyone can comment, but only a maintainer approves. The approval names the commit it covers.
 - An approval covers that commit, plus later commits that only merge `main` in (see below). Any
   other push needs a new review before merge.
 - The author answers each finding with a fix or a reason, then asks for a re-review.
 
 ## When the author may merge
 
-All of these, checked right before merging:
+Both of these, checked right before merging:
 
-1. The newest review verdict is `approved`.
-2. Either that verdict names the PR's current head commit, or every commit after the approved one
-   only merges `main` in (see below).
-3. The checks passed on the current head commit merged with the current `main`, and the verdict
-   (or a later reviewer comment) names that commit and lists the commands and results.
+1. A maintainer approved the PR's current head commit, or every commit after the approved one only
+   merges `main` in (see below).
+2. **All checks** is green on the current head commit, and the PR has no conflict with `main`.
+
+`main` may have moved since the checks ran. That's fine: they don't run again for it, because every
+push to `main` runs everything. When `main` turns red, fixing it comes before the next merge.
 
 Squash merge. Delete the branch after.
 
 ### Merging `main` in after approval
 
 An approval stays valid when the only commits after it merge `main` into the branch, so the author
-doesn't need a fresh review for that. Before merging, the author checks both of these and says so
-in a PR comment that names the approved and current commits:
+doesn't need a fresh review for that. Before merging, the author checks both of these:
 
 - The PR's own changes are the same: `git diff <approved> <head> -- <the PR's files>` is empty, and
   `git diff --stat origin/main...<head>` lists the same files as at approval.
-- Any merge conflict was only in `Cargo.lock`, and the checks passed on the new head (all builds
-  use `--locked`).
+- Any merge conflict was only in `Cargo.lock`, and **All checks** is green on the new head (all
+  builds use `--locked`).
 
 If a conflict touched any other file, or anything in the PR's own files changed, ask for a new
 review.
 
 ## What every PR must pass
 
-1. **Checks pass**: fmt, app icon, build, tests, examples, `rune check`, headless snapshots, as
-   listed under [Checks](#checks). No step skipped, no test ignored or deleted to get there.
+1. **Checks pass**: **All checks** is green, as described under [Checks](#checks). No test ignored
+   or deleted, and no check loosened, to get there.
 2. **Scope matches its issue**: the PR touches only its own crate or folder, plus `Cargo.lock`
    (and the workspace `members` list in `Cargo.toml` when it adds a crate). Changes anywhere else
    are called out in the description with a reason.
@@ -66,29 +61,23 @@ review.
 
 ## How the reviewer works
 
-- Read the issue, the PR description and the whole diff, then run the [checks](#checks).
+- Read the issue, the PR description and the whole diff, and see that the [checks](#checks) are
+  green on the head commit. They don't need to be run a second time.
 - Findings are concrete: file and line, what's wrong, what would fix it. Mark nice-to-haves as
   "optional"; only the rest block the merge.
 - Don't push to, fix or merge someone else's PR.
 
 ## Checks
 
-The reviewer runs the same steps as `.github/workflows/ci.yml`, on the PR's head commit merged with
-the current `main` (for a stacked PR, with its current base), and puts the commands and results in
-the verdict comment that names the commit. If GitHub Actions can't start, that run is enough.
+GitHub runs them ([ci.yml](.github/workflows/ci.yml)) on the PR's head commit merged with `main`,
+in jobs side by side. **All checks** is green only when every one of them passed, and that is the
+full run: fmt, the app icon, the build, every test, the examples, `rune check` and the headless
+snapshots.
 
-```sh
-git checkout --detach <head> && git merge --no-edit origin/main   # or the PR's base branch
-export CARGO_PROFILE_DEV_DEBUG=line-tables-only                     # as ci.yml sets
-cargo fmt --all --check
-scripts/make-icon.py --check
-cargo build --workspace --locked
-cargo test --workspace --locked
-cargo check --workspace --examples --locked
-rune check            # rune CLI at RUNE_REV from ci.yml; if it can't be installed, say so
-scripts/snapshot.sh out
-```
-
-`scripts/snapshot.sh` reads `target/debug/mm-app`, so run it without a custom `CARGO_TARGET_DIR`
-or point it at that build. If `main` moves before the author merges and the merge into the branch
-has conflicts outside `Cargo.lock`, the checks run again.
+- A PR that changes only guides, issue forms or packaging scripts runs no Rust.
+  Everything else, a file the workflow doesn't know included, runs all of it.
+- Every push to `main` runs everything. A release is made from a commit where that run is green
+  (see [RELEASING.md](RELEASING.md)).
+- If GitHub can't run them, run the commands in
+  [AGENTS.md](AGENTS.md#before-you-hand-work-back) on the head merged with `main`, and give the
+  results with the approval.

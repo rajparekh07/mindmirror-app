@@ -61,6 +61,8 @@ pub(crate) struct State {
     pub(super) command_menu: mention::Picker,
     /// The window for the user's own commands (`/custom`), when it's open.
     pub(super) custom: Option<commands::custom::Window>,
+    /// The pop-up menu that's open where the window draws its own (see [`crate::desktop`]).
+    pub(super) popup: Option<rune::PopupMenuRequest>,
     /// The note's caret line, in window points, as last drawn while the picker showed: where the
     /// agent window opens when an agent is picked (the caret is gone once the window has focus).
     pub(super) picker_caret: std::cell::Cell<Option<[f32; 4]>>,
@@ -133,9 +135,12 @@ pub(crate) struct State {
     /// There was no settings file when the app started, and no notes folder has opened yet: the
     /// first one gets the setup guide if it's new (see [`crate::guide`]).
     pub(super) first_launch: bool,
-    /// The note takes the keys on the next frame: the setup guide was just written, or the app
-    /// started again after an update.
+    /// The note takes the keys on the next frame: the app just started, or the setup guide was
+    /// just written.
     pub(super) focus_note: bool,
+    /// A drag from the page under the text is selecting from this byte of the note (see
+    /// [`crate::page_press`]).
+    pub(super) page_drag: Option<usize>,
     /// A newer version of the app (see [`crate::updates`]).
     pub(super) updates: updates::Updates,
 }
@@ -186,6 +191,7 @@ impl Default for State {
             picker: mention::Picker::default(),
             command_menu: mention::Picker::default(),
             custom: None,
+            popup: None,
             picker_caret: std::cell::Cell::new(None),
             format_compact: std::cell::Cell::new(false),
             drawn_carets: Default::default(),
@@ -220,6 +226,7 @@ impl Default for State {
             folders: folders::Folders::default(),
             first_launch: false,
             focus_note: false,
+            page_drag: None,
             updates: updates::Updates::default(),
         }
     }
@@ -248,6 +255,10 @@ impl State {
             .map(|dir| mm_store::Unsaved::new(dir.join(unsaved::FOLDER)));
         let mut s = State::starting(prefs, named, ask::Permissions::from_settings());
         s.unsaved = unsaved;
+        if is_scene() {
+            // A scene says itself what has the keys.
+            s.focus_note = false;
+        }
         s.updates.on = updates::UPDATES && !rune::is_headless();
         if !ask::agents_may_start() {
             // Nothing for an agent that won't run: no session ahead of the first ask, no tool
@@ -268,6 +279,7 @@ impl State {
     ) -> State {
         let mut s = State {
             first_launch: prefs.file.is_first_run(),
+            focus_note: true,
             prefs,
             ..State::default()
         };

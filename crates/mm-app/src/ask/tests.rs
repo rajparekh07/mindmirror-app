@@ -305,7 +305,7 @@ fn keep_writes_the_answer_as_note_text_and_undo_brings_the_block_back() {
     settle(&mut rt);
     assert_eq!(
         md(&rt),
-        "# Trip\n- [ ] book flights\nWhat should I pack?\nPack **layers**.\n\n- Shoes\n- Umbrella\n- [ ] Charger\nAfter\n"
+        "# Trip\n- [ ] book flights\nPack **layers**.\n\n- Shoes\n- Umbrella\n- [ ] Charger\nAfter\n"
     );
     assert!(rt.find("answer:1/block").is_none(), "the block is gone");
     assert!(
@@ -846,7 +846,11 @@ fn the_saved_note_never_holds_an_answer_anchor() {
 
 #[path = "bridge_tests.rs"]
 mod bridge;
+#[path = "prompt_tests.rs"]
+mod prompt;
 
+#[path = "mark_tests.rs"]
+mod mark;
 #[path = "permission_tests.rs"]
 mod permission;
 

@@ -148,7 +148,7 @@ fn a_deleted_note_comes_back_with_its_history_and_kept_card() {
     assert_eq!(app.rt.state.notes.open().title(), "Trip");
     assert_eq!(w.read("Trip.md"), text, "back as it was");
     assert!(app.has("ui/packing"), "with its kept card");
-    app.caret_after("Lisbon?");
+    app.caret_after("Trip");
     app.typ("\nAgain?");
     let again = app.ask_after("Again?");
     assert_eq!(app.answer(&again).status, Status::Done);

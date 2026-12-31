@@ -20,9 +20,9 @@
 //! the window; the app starts it for each agent session (see `mm_mcp`).
 //!
 //! Keys: ⌘N new note, ⌃⌘S show or hide the sidebar, ⌘Return ask an agent from the line you're
-//! on, Esc stop the newest answer still coming in, ⌘Y show or hide the note's history, ⌘,
-//! settings (see [`settings`]), ⌘⌫ on a note's row in the list delete it (it goes to Recently
-//! Deleted, see [`trash_view`]). Pinch on the trackpad, or ⌘+, ⌘− and ⌘0 (View menu), to zoom
+//! on, ⇧⌘Return open the agent window for that line (see [`agent_window`]), Esc stop the newest
+//! answer still coming in, ⌘Y show or hide the note's history, ⌘, settings (see [`settings`]),
+//! ⌘⌫ on a note's row in the list delete it (it goes to Recently Deleted, see [`trash_view`]). Pinch on the trackpad, or ⌘+, ⌘− and ⌘0 (View menu), to zoom
 //! the note (see [`zoom`]). Paste or drop images and files into a note. Type @ to mention an
 //! agent, another note or a file (see [`mention`]), or / to run a command such as /canvas (see
 //! [`commands`]). Right-click in a note's text and pick "Ask
@@ -57,7 +57,9 @@ mod asking;
 mod board;
 mod card_preview;
 mod commands;
+mod copy_card;
 mod dates;
+mod desktop;
 mod duplicate;
 mod editor;
 mod faces;
@@ -75,6 +77,7 @@ mod menus;
 mod merge;
 mod notes;
 mod page;
+mod page_press;
 mod panic_log;
 mod proposal;
 mod saving;
@@ -134,7 +137,7 @@ use asking::{auto_keep, keep_answer};
 use editor::Editor;
 use keys::on_key;
 use mention_app::{caret_at, hang_from, look_up, mentioned, refresh_files};
-use menus::{file_menu, open_format_menu, zoom_menu};
+use menus::{edit_menu, file_menu, open_format_menu, zoom_menu};
 use notes::NoteId;
 use page::view;
 use saving::attachments_of;
@@ -397,8 +400,13 @@ impl State {
         let now = Instant::now();
         let mut changed = self.open_disk();
         changed |= self.pick_up_settings(now, false);
-        if std::mem::take(&mut self.focus_note) {
-            // As a new note opens ready to type in.
+        if std::mem::take(&mut self.focus_note) && !self.prefs.open && self.text_shown() {
+            // As a new note opens ready to type in. The setup guide and a note opened again
+            // after an update have their caret already; in any other, typing goes on at the end.
+            let editor = &mut self.notes.open_mut().editor;
+            if !editor.doc.focused {
+                editor.caret_to_end();
+            }
             tx.focus("note", false);
         }
         changed |= self.trash.keep_read_only();
@@ -415,6 +423,7 @@ impl State {
         }
         // What was typed in a table cell goes into the note before the note is synced.
         changed |= self.notes.open_mut().editor.sync_cell();
+        changed |= self.notes.open_mut().editor.part_written_under_table();
         changed |= self.sync(now);
         changed |= self.record_history(now);
         changed |= self.save(now, false);
@@ -498,9 +507,14 @@ impl State {
     fn quit(&mut self) {
         let now = Instant::now();
         // Cards agents are still changing are saved as far as they got, in every note.
-        let elsewhere = asking::settle_cards(&mut self.notes, now, |_| false);
+        let mut elsewhere = asking::settle_cards(&mut self.notes, now, |_| false);
         self.flush_cards(now);
         self.sync(now);
+        for n in self.notes.iter_mut() {
+            if self.asks.take_own_lines(&mut n.editor) {
+                elsewhere.push(n.id);
+            }
+        }
         for id in elsewhere {
             self.sync_note(id, now);
         }
@@ -590,6 +604,8 @@ const ACTIONS: Actions<State> = Actions {
         s.delete_note(id);
     },
     row_menu: trash_view::note_menu,
+    press_page: page_press::click,
+    drag_page: page_press::drag,
     magnify: |s, ev, _| s.magnify(ev),
     show_trash: |s, shown, tx| {
         s.show_trash(shown);
@@ -617,11 +633,15 @@ fn setup(s: &mut State, wake: Waker) {
 /// Every frame: answers coming in, images decoded in the background, cards and presses, then
 /// notes to save.
 fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
+    let ed = &mut s.notes.open_mut().editor;
+    let taken_back = s.asks.after_edit(ed);
+    s.asks.hide_left_prompts(ed);
     refresh_files(s, Instant::now());
     let answers = s.asks.poll();
     let answers = auto_keep(s) || answers;
     let offered = s.keep_offered();
     let images = s.attachments.poll();
+    let copied = editor::copy_image::poll(s, |s| &mut s.attachments, tx);
     let cards = s.cards();
     if let Some((card, (x, y))) = s.follow_up.take() {
         agent_window::card_menu(s, &card, rune::PointerPress { x, y }, tx);
@@ -631,7 +651,17 @@ fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
     let shared = share::poll(s, tx);
     let found = poll_find(s, tx);
     let updates = s.poll_updates(Instant::now(), tx);
-    updates || answers || offered || images || cards || notes || settings || shared || found
+    updates
+        || taken_back
+        || answers
+        || offered
+        || images
+        || copied
+        || cards
+        || notes
+        || settings
+        || shared
+        || found
 }
 
 /// Find in Note: keeps the current match with the note's text and the query, and scrolls the
@@ -736,9 +766,12 @@ fn main() {
         .chain([licences::app_menu()])
         .chain(settings::app_menu())
         .chain(file_menu())
+        .chain(edit_menu())
         .chain(zoom_menu())
     {
         app = app.menu_item(item);
     }
+    // Asked for only where the system has no pop-up menus of its own: on Linux.
+    app = app.on_popup_menu(desktop::popup).app_id(desktop::APP_ID);
     app.on_quit(|s, _| s.quit()).on_close(|s, _| s.quit()).run();
 }

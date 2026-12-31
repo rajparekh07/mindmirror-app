@@ -7,8 +7,8 @@ profile in your keychain (`xcrun notarytool store-credentials`).
 
 1. Raise `version` in the root `Cargo.toml` in a pull request of its own, with `Cargo.lock`, and
    merge it.
-2. On a clean checkout of that commit on `main`, run the checks in
-   [AGENTS.md](AGENTS.md#before-you-hand-work-back).
+2. Wait until **All checks** is green for that commit on `main`. That's the full run. If a newer push
+   took its place, start one by hand: Actions › CI › Run workflow.
 3. Build the download. This signs it, sends it to Apple to be notarized, and checks the result, also
    that the version people have now would update to it:
 

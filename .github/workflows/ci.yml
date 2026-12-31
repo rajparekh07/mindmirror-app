@@ -1,13 +1,21 @@
 name: CI
 
+# Every check in AGENTS.md, in jobs that run at the same time. A pull request runs what its change
+# can affect: guides and packaging scripts run no Rust. On a pull request GitHub checks out the head
+# merged with main. Every push to main, and a run started by hand, runs everything.
+#
+# Only standard runners, which are free for a public repository.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
+# A newer push to a pull request replaces the run still going. On main a run finishes, and the
+# newest push waits for it: that run saves the cache pull requests start from.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The jobs only read the repo; caches and artifacts don't need the token.
 permissions:
@@ -15,24 +23,103 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # Full debug info made the test binaries big enough to fill the runner's disk, and the linker
-  # died with a bus error (SIGBUS on its memory-mapped output). Line tables keep backtraces.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # Debug info makes the test binaries big and slow to link. A failed test still names its line.
+  CARGO_PROFILE_DEV_DEBUG: 0
   RUNE_REV: 60692252b953373ac66b1322550544fcb3999d4f
 
 jobs:
-  linux:
+  changes:
+    name: What changed
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.changed.outputs.rust }}
     steps:
-      # The runner image ships about 30 GB of SDKs this build never uses; the link steps need the
-      # room (see CARGO_PROFILE_DEV_DEBUG above).
-      - name: Free disk space
-        run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h /
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
 
-      - uses: actions/checkout@v4
+      # The first parent of the commit checked is main, so the difference is the pull request.
+      # Anything not named here, new files included, runs everything. So does LICENSE: a test checks
+      # that the licences the app shows include it.
+      - name: Does the change touch the app
+        id: changed
+        run: |
+          rust=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git diff --name-only --no-renames HEAD^1 HEAD | tee changed.txt
+            if [ -s changed.txt ] && ! grep -qvE '^([^/]+\.md|\.github/ISSUE_TEMPLATE/.*|\.github/workflows/mac-app\.yml|assets/icon/.*|assets/linux/.*|scripts/(make-icon\.py|bundle-mac\.sh|make-dmg\.sh|release-[a-z]+\.sh))$' changed.txt; then
+              rust=false
+            fi
+          fi
+          echo "rust=$rust" | tee -a "$GITHUB_OUTPUT"
+
+  format:
+    name: Format and icon
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: App icon matches the script that draws it
+        run: scripts/make-icon.py --check
+
+  check:
+    name: Examples and rune check
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+
+      # A cache is saved only when Cargo.lock, the toolchain or a build setting changed.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: check
+
+      - name: Cache the rune CLI
+        id: rune-cli
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cargo/bin/rune
+          key: rune-cli-${{ runner.os }}-${{ env.RUNE_REV }}
+
+      - name: Install the rune CLI at the pinned revision
+        if: steps.rune-cli.outputs.cache-hit != 'true'
+        run: cargo install --git https://github.com/anomalyco/rune --rev "$RUNE_REV" --locked rune-cli
+
+      # Examples (the mm-ui gallery) aren't built by the test job.
+      - name: Check examples compile
+        run: cargo check --workspace --examples --locked
+
+      - name: rune check (pins and cargo check)
+        run: rune check
+
+  test:
+    name: Tests
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
@@ -42,44 +129,78 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon0 libwayland-client0
 
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Cache the rune CLI
-        id: rune-cli
-        uses: actions/cache@v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: ~/.cargo/bin/rune
-          key: rune-cli-${{ runner.os }}-${{ env.RUNE_REV }}
+          shared-key: test
 
-      - name: Install the rune CLI at the pinned revision
-        if: steps.rune-cli.outputs.cache-hit != 'true'
-        run: cargo install --git https://github.com/anomalyco/rune --rev "$RUNE_REV" --locked rune-cli
-
-      - name: Format
-        run: cargo fmt --all --check
-
-      - name: App icon matches the script that draws it
-        run: scripts/make-icon.py --check
-
+      # The app, the fake agent and the tests in one go, so they build side by side.
       - name: Build
-        run: cargo build --workspace --locked
+        run: cargo build --workspace --lib --bins --tests --locked
 
       - name: Test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
-      # Examples (the mm-ui gallery) aren't built by the steps above. `check` keeps disk use down.
-      - name: Check examples compile
-        run: cargo check --workspace --examples --locked
+  snapshots:
+    name: Snapshots
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - name: rune check (pins and cargo check)
-        run: rune check
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Install Linux runtime libraries (software Vulkan for headless renders)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon0 libwayland-client0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: snapshots
+
+      - name: Build
+        run: cargo build -p mm-app --locked
 
       - name: Headless snapshots of every scene
         run: scripts/snapshot.sh out
 
-      - uses: actions/upload-artifact@v4
-        if: always()
+      # Only when something failed: the renders that pass are the ones in snapshots/.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
         with:
           name: snapshots
           path: out/
           if-no-files-found: ignore
+          retention-days: 3
+
+  # The one result to look at. Green only when every job passed; the Rust jobs may be skipped only
+  # when the change doesn't touch the app.
+  all:
+    name: All checks
+    if: always()
+    needs: [changes, format, check, test, snapshots]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          FORMAT: ${{ needs.format.result }}
+          CHECK: ${{ needs.check.result }}
+          TEST: ${{ needs.test.result }}
+          SNAPSHOTS: ${{ needs.snapshots.result }}
+          RUST: ${{ needs.changes.outputs.rust }}
+        run: |
+          echo "changes $CHANGES, format $FORMAT, check $CHECK, test $TEST, snapshots $SNAPSHOTS, touches the app: $RUST"
+          [ "$CHANGES" = success ]
+          [ "$FORMAT" = success ]
+          if [ "$RUST" = false ]; then
+            [ "$CHECK" = skipped ] && [ "$TEST" = skipped ] && [ "$SNAPSHOTS" = skipped ]
+          else
+            [ "$CHECK" = success ] && [ "$TEST" = success ] && [ "$SNAPSHOTS" = success ]
+          fi

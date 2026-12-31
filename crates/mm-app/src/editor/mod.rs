@@ -11,15 +11,15 @@
 //!
 //! Images and attachments are pills too (see [`media`]): an image drawn full width on its own
 //! line, a file as a chip that opens it. Paste or drop them in; [`attach`] copies each file into
-//! the note's assets folder first.
+//! the note's assets folder first. [`copy_image`] copies a picture out of the note.
 //!
 //! Ways to format, besides ⌘B and ⌘I (Rune's own):
 //! - Markdown as you type, at the start of a line: `# ` `## ` `### ` headings, `- ` `* ` bullets,
 //!   `1. ` numbered, `[] ` or `[ ] ` a task, ```` ``` ```` then Return a code block. ⌘Z after the
 //!   change brings back what you typed.
-//! - Tables (see [`table`]): ⌥⌘T makes one, as in Notes, and so does Return after a typed
-//!   header row and its `|---|---|` line. In a cell, Tab and ⇧Tab move along, Return adds a row,
-//!   ↑ and ↓ move between rows, and Escape goes back to the text.
+//! - Tables (see [`table`]): ⌥⌘T makes one, as in Notes (Ctrl+Shift+D on Linux), and so does
+//!   Return after a typed header row and its `|---|---|` line. In a cell, Tab and ⇧Tab move along,
+//!   Return adds a row, ↑ and ↓ move between rows, and Escape goes back to the text.
 //! - Apple Notes' keys: ⇧⌘T title, ⇧⌘H heading, ⇧⌘J subheading, ⇧⌘B body, ⇧⌘M code block,
 //!   ⇧⌘L checklist, ⇧⌘U check or uncheck, ⇧⌘7 bullets, ⇧⌘9 numbers, ⌘' block quote, ⌘U
 //!   underline (Rune's own), ⇧⌘X strikethrough, ⌘E inline code.
@@ -27,6 +27,9 @@
 
 pub mod attach;
 pub mod attachments;
+pub mod copy_image;
+#[cfg(test)]
+mod copy_image_tests;
 pub mod format;
 #[cfg(test)]
 mod format_tests;
@@ -75,6 +78,11 @@ pub struct Editor {
     pub doc: TextEdit,
     /// The table cell being edited, if any (see [`table`]).
     pub cell: table::CellEdit,
+    /// The picture the pointer is pressed on (see [`copy_image`]).
+    pub pressed_picture: Option<String>,
+    /// The caret was on an empty line right under a table when last looked at: that line's first
+    /// byte (see [`Editor::part_written_under_table`]).
+    pub under_table: Option<usize>,
 }
 
 impl Default for Editor {
@@ -124,6 +132,8 @@ impl Editor {
         Editor {
             doc,
             cell: table::CellEdit::default(),
+            pressed_picture: None,
+            under_table: None,
         }
     }
 
@@ -376,6 +386,18 @@ impl Editor {
             return false;
         }
         let m = ev.mods;
+        if crate::desktop::is_table_key(ev) {
+            return self.insert_table();
+        }
+        if let Key::Text(typed) = &ev.key
+            && !m.cmd
+            && !m.ctrl
+            && self.part_from_table()
+        {
+            // Typed here and not by the field, which goes by the text as it last drew it.
+            self.doc.insert(typed);
+            return true;
+        }
         match &ev.key {
             Key::Command(c) if m.shift && !m.alt => {
                 let block = match c.to_ascii_lowercase() {
@@ -412,9 +434,6 @@ impl Editor {
             Key::Command('\'') if !m.shift && !m.alt => {
                 self.toggle_block(Block::Quote);
                 true
-            }
-            Key::Command(c) if m.alt && !m.shift && matches!(c, 't' | 'T' | '†') => {
-                self.insert_table()
             }
             Key::Command('e') if !m.shift && !m.alt => {
                 self.doc.toggle_mark(Mark::Code);

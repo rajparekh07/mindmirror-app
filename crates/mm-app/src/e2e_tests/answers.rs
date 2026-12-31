@@ -67,10 +67,7 @@ fn an_answer_streams_from_the_agent_process_and_keep_saves_it() {
     app.click(&format!("{id}/keep"));
     assert!(!app.has(&format!("{id}/block")));
     app.quit();
-    assert_eq!(
-        w.read("Trip.md"),
-        "Trip\n\nWhat should I pack?\nPack **layers**.\n"
-    );
+    assert_eq!(w.read("Trip.md"), "Trip\n\nPack **layers**.\n");
 }
 
 #[test]
@@ -168,11 +165,11 @@ fn always_keep_from_the_check_menu_puts_later_answers_in_the_file_unasked() {
         !app.has(&format!("{second}/block")),
         "no block left to press"
     );
-    assert!(app.md().contains("Which shoes?\nTrainers."), "{}", app.md());
+    assert!(app.md().contains("\nTrainers.\n"), "{}", app.md());
     app.quit();
     assert_eq!(
         w.read("Trip.md"),
-        "Trip\n\nWhat to pack?\nLayers.\n\nWhich shoes?\nTrainers.\n\nAnd rain?\n"
+        "Trip\n\nLayers.\n\nTrainers.\n\nAnd rain?\n"
     );
 
     // The choice outlives the run: the next launch keeps answers too.
@@ -182,7 +179,7 @@ fn always_keep_from_the_check_menu_puts_later_answers_in_the_file_unasked() {
     app.idle(Duration::from_millis(100));
     assert!(!app.has(&format!("{third}/block")));
     app.quit();
-    assert!(w.read("Trip.md").ends_with("And rain?\nAn umbrella.\n"));
+    assert!(w.read("Trip.md").ends_with("Trainers.\n\nAn umbrella.\n"));
 }
 
 #[test]
@@ -213,7 +210,7 @@ fn an_always_kept_answer_that_ends_with_another_note_open_goes_in_its_own_file()
     app.quit();
     assert_eq!(
         w.read("Trip.md"),
-        "Trip\n\nWhat to pack?\nPack light.\n",
+        "Trip\n\nPack light.\n",
         "never opened again, and still kept"
     );
     assert_eq!(w.read("Other.md"), "Other\n");
@@ -482,4 +479,74 @@ fn an_answer_goes_on_behind_settings() {
     app.frames();
     assert!(app.md().contains('!'), "{}", app.md());
     app.quit();
+}
+
+#[test]
+fn a_prompt_out_of_sight_stays_in_the_file_until_keep() {
+    let script = json!({"default": [{"say": "Layers."}]});
+    let mut w = World::new(script, json!({}));
+    w.write("Trip.md", "Trip\n\nWhat to pack?\n");
+    w.write("Other.md", "Other\n");
+    let mut app = w.start();
+    app.open("Trip");
+    app.ask_after("pack?");
+    let hidden = |app: &super::harness::App| {
+        let s = &app.rt.state;
+        s.asks.hidden_prompts(&s.notes.open().editor).len()
+    };
+    assert_eq!(hidden(&app), 1);
+
+    // Quitting while the answer waits loses nothing.
+    app.quit();
+    assert_eq!(w.read("Trip.md"), "Trip\n\nWhat to pack?\n");
+    let mut app = w.start();
+    app.open("Trip");
+    assert_eq!(app.md(), "Trip\n\nWhat to pack?\n");
+    assert_eq!(hidden(&app), 0, "the prompt shows, with no answer there");
+
+    // The file changes on disk while the answer waits.
+    app.ask_after("pack?");
+    assert_eq!(hidden(&app), 1);
+    // Past the save that follows any edit; the mark was one.
+    app.idle(Duration::from_millis(800));
+    w.write("Trip.md", "Trip\n\nWhat to pack?\n\nFrom my phone\n");
+    // The note's text is as it was, so opening it again reads the file as it is now.
+    app.open("Other");
+    app.open("Trip");
+    assert_eq!(app.md(), "Trip\n\nWhat to pack?\n\nFrom my phone\n");
+    assert_eq!(hidden(&app), 0);
+    app.quit();
+    assert_eq!(
+        w.read("Trip.md"),
+        "Trip\n\nWhat to pack?\n\nFrom my phone\n"
+    );
+}
+
+/// An answer to code sits on a line mindmirror adds. Quitting takes that line out again, in
+/// every note, but not an empty line that was there or one with words on it.
+#[test]
+fn quitting_leaves_no_empty_line_where_an_answer_to_code_waited() {
+    let script = json!({"default": [{"say": "It lists files."}]});
+    let mut w = World::new(script, json!({}));
+    let code = "List\n\n```\nls -la\n```\nAfter\n";
+    let spaced = "Spaced\n\n```\nls -la\n```\n\nAfter\n";
+    let typed = "Typed\n\n```\nls -la\n```\nAfter\n";
+    for (name, md) in [("List", code), ("Spaced", spaced), ("Typed", typed)] {
+        w.write(&format!("{name}.md"), md);
+    }
+    let mut app = w.start();
+    for name in ["Typed", "List", "Spaced"] {
+        app.open(name);
+        app.ask_after("ls -la");
+        if name == "Typed" {
+            app.typ("mine");
+        }
+    }
+    app.quit();
+    assert_eq!(w.read("List.md"), code);
+    assert_eq!(w.read("Spaced.md"), spaced);
+    assert_eq!(
+        w.read("Typed.md"),
+        "Typed\n\n```\nls -la\n```\nmine\nAfter\n"
+    );
 }

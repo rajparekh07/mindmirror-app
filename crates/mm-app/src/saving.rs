@@ -87,7 +87,7 @@ impl State {
                 // Notes typed earlier while no folder could open come in now.
                 let recovered = self.recover_unsaved();
                 if std::mem::take(&mut self.first_launch) && new_folder {
-                    self.focus_note = self.add_guide(&problems);
+                    self.focus_note |= self.add_guide(&problems);
                 }
                 self.reopen_note();
                 self.refresh_trash_count();
@@ -135,6 +135,7 @@ impl State {
 
     /// Notes an edit to the open note, if there was one.
     pub(super) fn sync(&mut self, now: Instant) -> bool {
+        self.asks.after_edit(&mut self.notes.open_mut().editor);
         let id = self.notes.open_id();
         self.sync_note(id, now)
     }
@@ -464,6 +465,7 @@ pub(super) fn attachments_of(s: &mut State) -> Attach<'_> {
         ed: &mut note.editor,
         att: &mut s.attachments,
         files,
+        note: Some(note.id),
     }
 }
 

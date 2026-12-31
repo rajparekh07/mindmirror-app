@@ -127,7 +127,8 @@ comes back to you with the board as it is now; it's already in the note",
     (
         "Table",
         "mindmirror's own: rows of values under column headings, drawn as a real table. Use it for anything tabular (expenses, comparisons, schedules), never Markdown pipe text in a Text. \
-columns [{key, title, align start|center|end (optional; numbers line up at the end by default)}]; \
+columns [{key, title, align start|center|end (optional; numbers line up at the end by default), width (optional: percent of the table, 1 to 100)}]; \
+columns without a width fit their content, so set one only when asked; the user can drag a column's edge, which writes the widths, so keep the ones you find; \
 rows: an array of rows, each an object keyed by column key or an array of cells in column order, or a binding {\"@path\"} to such an array in the data model \
 (use updateDataModel to add rows); a cell is a string, number, boolean or null; caption (optional, a quiet line under it)",
     ),
@@ -253,9 +254,17 @@ Canvas example:\n{CANVAS_EXAMPLE}",
     )
 }
 
+/// The `_meta` key that tells Claude Code to load a tool with the session ([`tool_list`]).
+pub const ALWAYS_LOAD: &str = "anthropic/alwaysLoad";
+
 /// The `tools/list` entries.
+///
+/// Claude Code leaves an MCP server's tools out of the prompt and has the agent look each one up
+/// first (its `ToolSearch`): one more round trip to the model before every session's first card.
+/// [`ALWAYS_LOAD`] in a tool's `_meta` puts it in the prompt from the start. Other agents ignore
+/// it.
 pub fn tool_list() -> Vec<Value> {
-    vec![
+    let mut tools = vec![
         json!({
             "name": UI_SHOW,
             "title": "Show UI in the note",
@@ -323,7 +332,11 @@ pub fn tool_list() -> Vec<Value> {
             },
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
         }),
-    ]
+    ];
+    for t in &mut tools {
+        t["_meta"] = json!({ALWAYS_LOAD: true});
+    }
+    tools
 }
 
 /// An edit an agent proposes. The app shows it as a diff and applies it only on Keep.
@@ -538,6 +551,13 @@ mod tests {
         for t in &tools {
             assert_eq!(t["inputSchema"]["type"], "object");
             assert!(t["description"].as_str().is_some_and(|d| !d.is_empty()));
+        }
+    }
+
+    #[test]
+    fn every_tool_is_loaded_with_the_session() {
+        for t in tool_list() {
+            assert_eq!(t["_meta"][ALWAYS_LOAD], true, "{}", t["name"]);
         }
     }
 
