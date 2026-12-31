@@ -41,14 +41,15 @@ jobs:
           persist-credentials: false
 
       # The first parent of the commit checked is main, so the difference is the pull request.
-      # Anything not named here, new files included, runs everything.
+      # Anything not named here, new files included, runs everything. So does LICENSE: a test checks
+      # that the licences the app shows include it.
       - name: Does the change touch the app
         id: changed
         run: |
           rust=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             git diff --name-only --no-renames HEAD^1 HEAD | tee changed.txt
-            if [ -s changed.txt ] && ! grep -qvE '^([^/]+\.md|LICENSE|\.github/ISSUE_TEMPLATE/.*|\.github/workflows/mac-app\.yml|assets/icon/.*|assets/linux/.*|scripts/(make-icon\.py|bundle-mac\.sh|make-dmg\.sh|release-[a-z]+\.sh))$' changed.txt; then
+            if [ -s changed.txt ] && ! grep -qvE '^([^/]+\.md|\.github/ISSUE_TEMPLATE/.*|\.github/workflows/mac-app\.yml|assets/icon/.*|assets/linux/.*|scripts/(make-icon\.py|bundle-mac\.sh|make-dmg\.sh|release-[a-z]+\.sh))$' changed.txt; then
               rust=false
             fi
           fi
