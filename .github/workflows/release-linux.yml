@@ -1,0 +1,198 @@
+name: Linux release
+
+# Builds the Linux downloads of a new version, tries them, and adds them to that version's draft
+# release. It starts by itself when a new version lands on main (or this file changes), and waits for
+# the draft. By hand: Actions › Linux release › Run workflow, on main.
+#
+# It never publishes a release or changes its tag, and it leaves the release's other files alone.
+# Not for pull requests: this workflow has a job that may write to releases.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - ".github/workflows/release-linux.yml"
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "The commit the draft points at (default: the one that raised the version)"
+        required: false
+        default: ""
+
+# One at a time, and none is stopped halfway through adding files.
+concurrency:
+  group: release-linux
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # stops when any part of a pipe fails
+
+jobs:
+  version:
+    name: Which version
+    if: github.repository == 'rajparekhinc/mindmirror-app' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.find.outputs.build }}
+      version: ${{ steps.find.outputs.version }}
+      commit: ${{ steps.find.outputs.commit }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Find the version and its commit
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          ASKED: ${{ inputs.commit }}
+        run: |
+          raised() { git log -1 --format=%H -G'^version = "' "$@" -- Cargo.toml; }
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ -z "$(raised "$BEFORE..HEAD")" ] &&
+            git diff --quiet "$BEFORE" HEAD -- .github/workflows/release-linux.yml; then
+            echo "Cargo.toml changed, but not the version"
+            build=false
+          fi
+          commit="${ASKED:-$(raised)}"
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::not a full commit: $commit"; exit 1; }
+          git merge-base --is-ancestor "$commit" HEAD || { echo "::error::$commit isn't on main"; exit 1; }
+          version="$(git show "$commit:Cargo.toml" | sed -n 's/^version = "\(.*\)"$/\1/p' | head -1)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a version: $version"; exit 1; }
+          # Only published releases are found this way.
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/mindmirror-$version" --silent 2>/dev/null; then
+            echo "$version is out already"
+            build=false
+          fi
+          printf 'build=%s\nversion=%s\ncommit=%s\n' "$build" "$version" "$commit" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: Build and try
+    needs: version
+    if: needs.version.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      # The app is the release's commit. The script that tries it and the notes are the newest.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.version.outputs.commit }}
+          path: release
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: main
+          persist-credentials: false
+
+      # In Debian 11, so the app starts on every distribution from 2020 or later.
+      - name: Build
+        env:
+          MM_LINUX_IMAGE: rust:bullseye@sha256:4730e387a220a08a365c77da3096544dde214f9d796c16284d4be45438cad4a9
+        run: |
+          cd release
+          scripts/release-linux.sh "$GITHUB_WORKSPACE/dist"
+
+      - name: Install, open, type a note, quit and remove
+        run: main/scripts/try-linux.sh dist
+
+      - name: Add the checksums and the release notes
+        run: |
+          cd dist
+          [ "$(dpkg-deb -f mindmirror-linux-x86_64.deb Version)" = "$VERSION" ]
+          sha256sum mindmirror-linux-x86_64.deb mindmirror-linux-x86_64.tar.gz | tee mindmirror-linux-x86_64.sha256
+          notes="../main/release-notes/$VERSION.md"
+          if [ -f "$notes" ]; then cp "$notes" notes.md; fi
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mindmirror-linux
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0 # both are already compressed
+
+  # The only job that may write, so it runs nothing from the repo or the build.
+  attach:
+    name: Add to the draft release
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    permissions:
+      actions: read # its own run's files
+      contents: write # the draft release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: mindmirror-${{ needs.version.outputs.version }}
+      COMMIT: ${{ needs.version.outputs.commit }}
+    steps:
+      - name: Get the files
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name mindmirror-linux --dir dist
+          cd dist && sha256sum --check --strict mindmirror-linux-x86_64.sha256
+
+      # The Mac build makes the draft, and may still be on its way. If this gives up, make the draft
+      # and press "Re-run failed jobs": nothing is built again.
+      - name: Wait for the draft
+        run: |
+          for _ in $(seq 180); do
+            gh api "repos/$GH_REPO/releases?per_page=30" |
+              jq --arg tag "$TAG" '[.[] | select(.tag_name == $tag)]' >found.json || true
+            case "$(jq length found.json)" in
+              0 | "") echo "no draft for $TAG yet"; sleep 60 ;;
+              1) break ;;
+              *) echo "::error::more than one release is called $TAG"; exit 1 ;;
+            esac
+          done
+          jq -e 'length == 1' found.json >/dev/null || { echo "::error::no draft for $TAG"; exit 1; }
+          jq '.[0]' found.json >before.json
+          jq -e .draft before.json >/dev/null || { echo "::error::$TAG is out already"; exit 1; }
+          jq -e --arg commit "$COMMIT" '.target_commitish == $commit' before.json >/dev/null ||
+            { echo "::error::the draft points at $(jq -r .target_commitish before.json), not $COMMIT"; exit 1; }
+
+      - name: Add the files and the notes
+        run: |
+          release="repos/$GH_REPO/releases/$(jq .id before.json)"
+          for file in dist/mindmirror-linux-x86_64.{deb,tar.gz,sha256}; do
+            sum="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            if jq -e --arg name "${file##*/}" --arg sum "$sum" \
+              'any(.assets[]; .name == $name and .digest == $sum)' before.json >/dev/null; then
+              echo "${file##*/} is there already"
+            else
+              gh release upload "$TAG" "$file" --clobber # only ever a file of the same name
+            fi
+          done
+          # Without its tag and commit in the same request, a draft loses them.
+          if [ -f dist/notes.md ]; then
+            jq -n --rawfile body dist/notes.md --arg tag "$TAG" --arg commit "$COMMIT" \
+              '{body: $body, tag_name: $tag, target_commitish: $commit}' |
+              gh api -X PATCH "$release" --input - --silent
+          fi
+
+          gh api "$release" >after.json
+          jq -r '.tag_name, .target_commitish, (.assets[] | "\(.name) \(.digest)")' after.json
+          jq -e --arg tag "$TAG" --arg commit "$COMMIT" --slurpfile before before.json '
+            .draft and .tag_name == $tag and .target_commitish == $commit
+            and (.assets | map([.name, .digest])) as $now
+            | ($before[0].assets | map(select(.name | startswith("mindmirror-linux-") | not) | [.name, .digest]))
+              - $now == []' after.json >/dev/null || { echo "::error::the draft isn't as it was"; exit 1; }
+          for file in dist/mindmirror-linux-x86_64.{deb,tar.gz,sha256}; do
+            jq -e --arg name "${file##*/}" --arg sum "sha256:$(sha256sum "$file" | cut -d' ' -f1)" \
+              'any(.assets[]; .name == $name and .digest == $sum)' after.json >/dev/null ||
+              { echo "::error::${file##*/} didn't arrive whole"; exit 1; }
+          done
+          {
+            echo "Added to the draft of $TAG, built from $COMMIT:"
+            echo '```'
+            cat dist/mindmirror-linux-x86_64.sha256
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
