@@ -19,7 +19,7 @@
 //!   neither a press on a card nor an ask to change one card does.
 
 use mm_store::HistoryEvent;
-use rune::{El, Icon, PopupMenu, Tx, el, row};
+use rune::{El, Icon, PopupItem, PopupMenu, Tx, el, row};
 use serde_json::json;
 
 use crate::agent_window::Target;
@@ -311,12 +311,11 @@ pub fn button(s: &State, key: &'static str, look: &Look) -> El {
     )
 }
 
-/// The menu of the three, the note's choice checked.
+/// The menu of the three, the note's choice checked. It hangs under the icon, which says the
+/// choice too, so the menu isn't told what is selected: it would open over the icon.
 pub fn menu(now: AnswerStyle) -> PopupMenu {
-    PopupMenu::picker(
-        AnswerStyle::ALL.map(|s| (s.id().to_owned(), s.title().to_owned())),
-        now.id(),
-    )
+    PopupMenu::new()
+        .items(AnswerStyle::ALL.map(|s| PopupItem::new(s.id(), s.title()).checked(s == now)))
 }
 
 fn open(s: &mut State, key: &'static str, tx: &mut Tx) {
