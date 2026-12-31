@@ -162,6 +162,63 @@ fn the_history_view_and_settings_dont_zoom() {
     assert_eq!(rt.state.zoom.level(), 1.0);
 }
 
+/// How tall `key` is drawn.
+fn height(rt: &Runtime<State>, key: &str) -> f32 {
+    rt.presented(key)
+        .unwrap_or_else(|| panic!("{key} is drawn"))
+        .0[3]
+}
+
+/// A scene's window.
+fn scene(name: &str) -> Runtime<State> {
+    let (_, set) = scenes::ALL
+        .iter()
+        .find(|(n, _)| *n == name)
+        .expect("the scene");
+    let mut s = State::default();
+    s.card_images = Some(Rc::new(mm_ui::render::FileImages::new(
+        std::sync::Arc::new(|| {}),
+    )));
+    set(&mut s);
+    rt(s)
+}
+
+#[test]
+fn a_board_zooms_with_the_page() {
+    let mut rt = scene("board");
+    let before = rt.presented("col-0").expect("a column").0;
+    let (card, add) = (height(&rt, "card-0-0"), height(&rt, "col-0/add"));
+    key(&mut rt, cmd('=', false));
+    key(&mut rt, cmd('=', false));
+    key(&mut rt, cmd('=', false));
+    assert_eq!(rt.state.zoom.level(), 1.5);
+    let column = rt.presented("col-0").expect("a column").0;
+    assert!((column[2] - before[2] * 1.5).abs() < 1.0, "the column grew");
+    assert!(height(&rt, "card-0-0") > card * 1.2, "its cards grew");
+    assert!(height(&rt, "col-0/add") > add * 1.2, "its buttons grew");
+    let at = centre(&rt, "card-0-0");
+    pinch(&mut rt, at, &[-0.333]);
+    assert_eq!(rt.state.zoom.level(), 1.0, "a pinch over it zooms too");
+    assert_eq!(rt.presented("col-0").expect("a column").0, before);
+    // ⌘F has no text to look through.
+    key(&mut rt, cmd('f', false));
+    assert!(!rt.state.find.open);
+}
+
+#[test]
+fn a_page_an_agent_laid_out_shows_its_picture_and_zooms() {
+    let mut rt = scene("whole-note");
+    let photo = "ui/photo-page/photo";
+    let words = "ui/photo-page/words";
+    let r = rt.presented(photo).expect("the picture is drawn").0;
+    assert!(r[2] > 100.0 && r[3] > 100.0, "at its size: {r:?}");
+    let before = height(&rt, words);
+    for _ in 0..3 {
+        key(&mut rt, cmd('=', false));
+    }
+    assert!(height(&rt, words) > before * 1.4, "its text grew");
+}
+
 #[test]
 fn zoomed_answers_and_checkboxes_grow_with_the_text() {
     let look = Look::new(false).zoomed(2.0);

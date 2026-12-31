@@ -387,6 +387,27 @@ fn the_share_button_exports_the_open_note_from_its_menu() {
 }
 
 #[test]
+fn an_export_that_cant_start_says_so_and_leaves_the_others_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut rt = rt(with_note("Trip\n\nPack socks."));
+    // One export is still running, and the next one's worker can't start.
+    rt.state.share_jobs.running = 1;
+    rt.state.share_jobs.no_worker = true;
+    let at = dir.path().to_owned();
+    rt.update(move |s, _| pick(s, MENU_MARKDOWN, &at));
+    settle(&mut rt);
+    let status = rt.state.status.as_ref().map(|s| s.text.clone());
+    assert!(
+        status
+            .as_deref()
+            .is_some_and(|t| t.starts_with("Couldn't share the note: ")),
+        "{status:?}"
+    );
+    assert_eq!(rt.state.share_jobs.running, 1, "the first one still counts");
+    assert!(names(dir.path()).is_empty());
+}
+
+#[test]
 fn closing_the_menu_exports_nothing() {
     let dir = tempfile::tempdir().unwrap();
     export_to(Some(dir.path()));

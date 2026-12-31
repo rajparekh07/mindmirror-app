@@ -23,6 +23,32 @@ fn tripwire(dir: &Path, name: &str) {
 /// Renders `scene` with every ready-made agent's program replaced by a tripwire. Returns what
 /// started, and what turned up in the home folder.
 fn render(scene: &str) -> (String, Vec<String>) {
+    let run = run(&["--scene", scene], false);
+    (run.started, run.home)
+}
+
+/// What a headless run left behind.
+struct Run {
+    /// The agents that started.
+    started: String,
+    /// What's in the home folder.
+    home: Vec<String>,
+    /// The user's settings file is as it was.
+    settings_kept: bool,
+    /// What's in the notes folder `$MINDMIRROR_NOTES` names.
+    notes: Vec<String>,
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    entries
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Runs the app headless with `args` as [`render`] does. With `own`, the shell it runs in names
+/// the user's own settings, whose agent is a tripwire too, and their notes folder.
+fn run(args: &[&str], own: bool) -> Run {
     let tmp = tempfile::tempdir().unwrap();
     let (bin, home, out) = (
         tmp.path().join("bin"),
@@ -34,8 +60,18 @@ fn render(scene: &str) -> (String, Vec<String>) {
     for preset in mm_settings::PRESETS {
         tripwire(&bin, preset.command);
     }
-    let status = Command::new(env!("CARGO_BIN_EXE_mm-app"))
-        .args(["--scene", scene, "--settle", "--tree"])
+    tripwire(&bin, "my-agent");
+    let (settings, notes) = (tmp.path().join("settings.json"), tmp.path().join("notes"));
+    let mine = format!(
+        r#"{{"version": 1, "default_agent": "mine",
+             "agents": [{{"id": "mine", "name": "Mine", "command": "{}"}}]}}"#,
+        bin.join("my-agent").display()
+    );
+    fs::write(&settings, &mine).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mm-app"));
+    command
+        .args(args)
+        .args(["--settle", "--tree"])
         .arg(&out)
         // Only the tripwires and the system's own folders: /bin/sh runs them.
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
@@ -47,17 +83,20 @@ fn render(scene: &str) -> (String, Vec<String>) {
         .env_remove("MINDMIRROR_NOTES")
         .env_remove(mm_settings::SETTINGS_ENV)
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .unwrap();
-    assert!(status.success(), "{scene} renders");
-    assert!(out.is_file(), "{scene} wrote its tree");
-    let started = fs::read_to_string(bin.join("started")).unwrap_or_default();
-    let left = fs::read_dir(&home)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    (started, left)
+        .stderr(Stdio::null());
+    if own {
+        command
+            .env(mm_settings::SETTINGS_ENV, &settings)
+            .env("MINDMIRROR_NOTES", &notes);
+    }
+    assert!(command.status().unwrap().success(), "{args:?} renders");
+    assert!(out.is_file(), "{args:?} wrote its tree");
+    Run {
+        started: fs::read_to_string(bin.join("started")).unwrap_or_default(),
+        home: names(&home),
+        settings_kept: fs::read_to_string(&settings).unwrap() == mine,
+        notes: names(&notes),
+    }
 }
 
 #[test]
@@ -71,5 +110,15 @@ fn a_headless_render_starts_no_agent_and_leaves_the_home_folder_alone() {
             Vec::<String>::new(),
             "{scene} wrote to the home folder"
         );
+    }
+}
+
+#[test]
+fn a_scene_leaves_the_settings_and_notes_a_shell_names_alone() {
+    for scene in ["light", "settings"] {
+        let run = run(&["--scene", scene], true);
+        assert_eq!(run.started, "", "{scene} started the user's own agent");
+        assert!(run.settings_kept, "{scene} wrote to the user's settings");
+        assert_eq!(run.notes, Vec::<String>::new(), "{scene} wrote a note");
     }
 }

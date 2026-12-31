@@ -874,6 +874,11 @@ impl<'a, S: 'static> Ctx<'a, S> {
         let key = self.ikey(inst);
         let lens = self.lens;
         let a11y = label.clone().unwrap_or_else(|| "Date".into());
+        // Without a key of its own the field's segments are named anew each time it's drawn, so the
+        // first click on one lost the focus as soon as it had it.
+        let field_key = self.el_key(&format!("{inst}#field"));
+        let bound = |b: &Option<DynString>| parse_iso(&self.opt_text(b, scope)?);
+        let (min, max) = (bound(&d.min), bound(&d.max));
         // rune-kit's date and time segments sit on one line that can't wrap, so past the zoom
         // at which they'd still fit a narrow card they stop growing with the note.
         let capped =
@@ -896,10 +901,20 @@ impl<'a, S: 'static> Ctx<'a, S> {
                 // No calendar popover: it would need the window's overlay layer, which the slot
                 // that places this surface owns. The segments take typing and arrow keys.
                 let mut no_layer = Vec::new();
-                DateField::new(&state)
+                let day = |b: Option<DateTime>| date_value(b?.date?);
+                let mut field = DateField::new(&state)
+                    .key(field_key)
                     .show_picker(false)
                     .label(a11y)
-                    .width(None)
+                    .width(None);
+                let (min, max) = in_order(day(min), day(max));
+                if let Some(min) = min {
+                    field = field.min(min);
+                }
+                if let Some(max) = max {
+                    field = field.max(max);
+                }
+                field
                     .on_edit(move |s: &mut S| {
                         &mut lens(s)
                             .dates
@@ -929,9 +944,19 @@ impl<'a, S: 'static> Ctx<'a, S> {
                     .map(|d| d.state.clone())
                     .unwrap_or_else(|| TimeFieldState::new(value));
                 let (k1, k2, t1, t2) = (key.clone(), key.clone(), target.clone(), target.clone());
-                TimeField::new(&state)
+                let time = |b: Option<DateTime>| time_value(b?.time?);
+                let mut field = TimeField::new(&state)
+                    .key(field_key)
                     .label(a11y)
-                    .width(None)
+                    .width(None);
+                let (min, max) = in_order(time(min), time(max));
+                if let Some(min) = min {
+                    field = field.min(min);
+                }
+                if let Some(max) = max {
+                    field = field.max(max);
+                }
+                field
                     .on_edit(move |s: &mut S| {
                         &mut lens(s)
                             .times
@@ -966,9 +991,26 @@ impl<'a, S: 'static> Ctx<'a, S> {
                     .map(|d| d.state.clone())
                     .unwrap_or_else(|| DateTimeFieldState::new(value));
                 let (k1, k2, t1, t2) = (key.clone(), key.clone(), target.clone(), target.clone());
-                DateTimeField::new(&state)
+                // A bound that's only a date takes in that whole day.
+                let moment = |b: Option<DateTime>, (h, m): (u8, u8)| {
+                    let b = b?;
+                    Some(DateTimeValue::new(
+                        date_value(b.date?)?,
+                        b.time.and_then(time_value).or(TimeValue::hm(h, m))?,
+                    ))
+                };
+                let mut field = DateTimeField::new(&state)
+                    .key(field_key)
                     .label(a11y)
-                    .width(None)
+                    .width(None);
+                let (min, max) = in_order(moment(min, (0, 0)), moment(max, (23, 59)));
+                if let Some(min) = min {
+                    field = field.min(min);
+                }
+                if let Some(max) = max {
+                    field = field.max(max);
+                }
+                field
                     .on_edit(move |s: &mut S| {
                         &mut lens(s)
                             .date_times
@@ -1109,6 +1151,15 @@ fn time_value((h, m, s): (u32, u32, u32)) -> Option<TimeValue> {
         u8::try_from(m).ok()?,
         u8::try_from(s).ok()?,
     )
+}
+
+/// A field's earliest and latest values, or neither when they're the wrong way round: nothing
+/// could be picked between them.
+fn in_order<T: PartialOrd>(min: Option<T>, max: Option<T>) -> (Option<T>, Option<T>) {
+    match (min, max) {
+        (Some(lo), Some(hi)) if lo > hi => (None, None),
+        both => both,
+    }
 }
 
 fn format_slider(v: f64) -> String {

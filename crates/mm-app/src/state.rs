@@ -242,7 +242,7 @@ impl State {
             crate::panic_log::install();
         }
         let named = std::env::var_os(NOTES_ENV)
-            .filter(|v| !v.is_empty())
+            .filter(|v| !v.is_empty() && !is_scene())
             .map(PathBuf::from);
         let mut prefs = load_prefs();
         // The app itself checks iCloud on the Mac it runs on; scenes and tests never do.
@@ -308,9 +308,14 @@ impl State {
         s
     }
 
-    /// Whether the note's own page is on screen, so zooming has something to zoom: not
-    /// settings, Recently Deleted, the History view or a whole-note board.
+    /// Whether the note is on screen, as text or as a whole-note view, so zooming has something
+    /// to zoom: not settings, Recently Deleted or the History view.
     pub(super) fn page_zooms(&self) -> bool {
+        !self.prefs.open && self.note_shown()
+    }
+
+    /// Whether Find in Note has text to look through: a whole-note view covers it.
+    pub(super) fn can_find(&self) -> bool {
         !self.prefs.open && self.text_shown()
     }
 
@@ -370,11 +375,26 @@ pub(super) fn ui_of(s: &mut State) -> &mut mm_ui::UiState {
     &mut s.notes.open_mut().ui.ui
 }
 
+/// Whether this run draws a scene (`--scene`), as scripts/snapshot.sh does. A scene brings all it
+/// shows, so the settings and notes folder named in the shell it runs in aren't for it.
+fn is_scene() -> bool {
+    let names_one = |a: std::ffi::OsString| {
+        a.to_str()
+            .is_some_and(|a| a == "--scene" || a.starts_with("--scene="))
+    };
+    rune::is_headless() && std::env::args_os().skip(1).any(names_one)
+}
+
+/// Whether `$MINDMIRROR_SETTINGS` names a settings file for this run.
+pub(super) fn settings_named() -> bool {
+    !is_scene() && std::env::var_os(mm_settings::SETTINGS_ENV).is_some_and(|v| !v.is_empty())
+}
+
 /// The settings file: `$MINDMIRROR_SETTINGS`, or the platform's place for it. Headless runs
-/// without `$MINDMIRROR_SETTINGS` keep settings in memory, so snapshots never read the user's.
+/// without `$MINDMIRROR_SETTINGS`, and scenes, keep settings in memory, so snapshots never read
+/// the user's.
 fn load_prefs() -> settings::Prefs {
-    let named = std::env::var_os(mm_settings::SETTINGS_ENV).is_some_and(|v| !v.is_empty());
-    let path = if rune::is_headless() && !named {
+    let path = if rune::is_headless() && !settings_named() {
         None
     } else {
         mm_settings::default_path()
