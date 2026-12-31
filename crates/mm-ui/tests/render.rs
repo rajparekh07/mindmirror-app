@@ -10,7 +10,7 @@ use crate::common::page::{Page, Rng, a11y, k, model, settle, typ, ui_of};
 use crate::common::*;
 use mm_ui::render::{self, FileImages, Look, MAX_TEMPLATE_ITEMS, UiEvent, UiState, resolve_image};
 use mm_ui::{Limits, parse_ui_show};
-use rune::{Cx, El, Env, Runtime, col};
+use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::{Value, json};
 
 struct S {
@@ -402,6 +402,163 @@ fn typing_writes_the_data_model_and_shows_checks_after_a_change() {
     agent_sends(&mut rt, data("/age", json!("7")));
     assert!(a11y(&rt).contains('7'));
     assert!(!a11y(&rt).contains("Between 1 and 12."));
+}
+
+/// One `DateTimeInput` bound to `/when`, holding `value`.
+fn date_field(value: &str, props: Value) -> Runtime<S> {
+    let mut field = json!({"id": "root", "component": "DateTimeInput", "label": "When",
+                           "value": {"@path": "/when"}});
+    let (Some(field_props), Some(props)) = (field.as_object_mut(), props.as_object()) else {
+        panic!("props are an object");
+    };
+    field_props.extend(props.clone());
+    runtime(json!({"version": "1.0", "createSurface": {
+        "surfaceId": SURFACE, "components": [field], "dataModel": {"when": value}
+    }}))
+}
+
+/// Clicks a segment, such as `month`, of the field [`date_field`] draws.
+fn click_segment(rt: &mut Runtime<S>, name: &str) {
+    click(rt, &format!("{}-{name}", k("root#field")));
+}
+
+fn press(rt: &mut Runtime<S>, key: Key) {
+    rt.key(KeyEvent {
+        key,
+        mods: Mods::default(),
+    });
+    settle(rt);
+}
+
+#[test]
+fn the_first_click_on_a_date_or_time_is_enough_to_type() {
+    let when = "2026-12-20T10:30:00";
+    let mut rt = date_field(when, json!({"enableDate": true}));
+    click_segment(&mut rt, "day");
+    typ(&mut rt, "08");
+    assert_eq!(model(&rt, "/when"), json!("2026-12-08"));
+    let mut rt = date_field(when, json!({"enableTime": true}));
+    click_segment(&mut rt, "hour");
+    typ(&mut rt, "08");
+    assert_eq!(model(&rt, "/when"), json!("08:30:00"));
+    let mut rt = date_field(when, json!({"enableDate": true, "enableTime": true}));
+    click_segment(&mut rt, "hour");
+    typ(&mut rt, "08");
+    assert_eq!(model(&rt, "/when"), json!("2026-12-20T08:30:00"));
+}
+
+#[test]
+fn a_date_field_keeps_to_its_earliest_and_latest_date() {
+    let mut rt = date_field(
+        "2026-12-20",
+        json!({"enableDate": true, "min": "2026-12-10", "max": "2026-12-24"}),
+    );
+    click_segment(&mut rt, "day");
+    typ(&mut rt, "28");
+    assert_eq!(
+        model(&rt, "/when"),
+        json!("2026-12-20"),
+        "a date past the latest isn't taken"
+    );
+    press(&mut rt, Key::Enter);
+    assert_eq!(model(&rt, "/when"), json!("2026-12-24"), "the latest is");
+    press(&mut rt, Key::Up);
+    assert_eq!(model(&rt, "/when"), json!("2026-12-24"), "nor stepped past");
+    click_segment(&mut rt, "month");
+    typ(&mut rt, "03");
+    press(&mut rt, Key::Enter);
+    assert_eq!(model(&rt, "/when"), json!("2026-12-10"), "nor too early");
+    click_segment(&mut rt, "day");
+    typ(&mut rt, "15");
+    assert_eq!(model(&rt, "/when"), json!("2026-12-15"));
+}
+
+#[test]
+fn a_time_field_keeps_to_its_earliest_and_latest_time() {
+    // A date with the time doesn't matter to a time field.
+    let mut rt = date_field(
+        "10:30:00",
+        json!({"enableTime": true, "min": "09:00", "max": "2026-12-24T17:30:00Z"}),
+    );
+    click_segment(&mut rt, "hour");
+    typ(&mut rt, "19");
+    press(&mut rt, Key::Enter);
+    assert_eq!(model(&rt, "/when"), json!("17:30:00"));
+    click_segment(&mut rt, "hour");
+    typ(&mut rt, "07");
+    press(&mut rt, Key::Enter);
+    assert_eq!(model(&rt, "/when"), json!("09:00:00"));
+}
+
+#[test]
+fn a_date_and_time_field_takes_in_the_whole_of_a_day_it_ends_on() {
+    let both = |min: &str, max: &str| {
+        date_field(
+            "2026-12-24T10:30:00",
+            json!({"enableDate": true, "enableTime": true, "min": min, "max": max}),
+        )
+    };
+    let mut rt = both("2026-12-24", "2026-12-24");
+    click_segment(&mut rt, "hour");
+    typ(&mut rt, "22");
+    assert_eq!(
+        model(&rt, "/when"),
+        json!("2026-12-24T22:30:00"),
+        "late on the last day"
+    );
+    click_segment(&mut rt, "day");
+    press(&mut rt, Key::Up);
+    assert_eq!(model(&rt, "/when"), json!("2026-12-24T23:59:00"));
+    press(&mut rt, Key::Down);
+    assert_eq!(model(&rt, "/when"), json!("2026-12-24T00:00:00"));
+    let mut rt = both("2026-12-24T09:00", "2026-12-24T17:00");
+    click_segment(&mut rt, "hour");
+    typ(&mut rt, "22");
+    press(&mut rt, Key::Enter);
+    assert_eq!(model(&rt, "/when"), json!("2026-12-24T17:00:00"));
+}
+
+#[test]
+fn a_date_fields_bounds_can_come_from_the_data_model_and_change() {
+    let mut rt = runtime(json!({"version": "1.0", "createSurface": {
+        "surfaceId": SURFACE,
+        "components": [{"id": "root", "component": "DateTimeInput", "label": "Until",
+            "enableDate": true, "value": {"@path": "/when"}, "min": {"@path": "/from"}}],
+        "dataModel": {"when": "2026-12-20", "from": "2026-12-18"}
+    }}));
+    click_segment(&mut rt, "day");
+    typ(&mut rt, "11");
+    press(&mut rt, Key::Enter);
+    assert_eq!(model(&rt, "/when"), json!("2026-12-18"));
+    agent_sends(&mut rt, data("/from", json!("2026-12-01")));
+    click_segment(&mut rt, "day");
+    typ(&mut rt, "11");
+    assert_eq!(model(&rt, "/when"), json!("2026-12-11"));
+}
+
+#[test]
+fn bounds_that_say_nothing_leave_a_date_field_free() {
+    for (what, min, max) in [
+        (
+            "the wrong way round",
+            json!("2026-12-24"),
+            json!("2026-12-10"),
+        ),
+        (
+            "not dates",
+            json!({"@path": "/gone"}),
+            json!({"@path": "/when/x"}),
+        ),
+        ("times for a date", json!("09:00"), json!("10:00")),
+    ] {
+        let mut rt = date_field(
+            "2026-12-20",
+            json!({"enableDate": true, "min": min, "max": max}),
+        );
+        click_segment(&mut rt, "day");
+        typ(&mut rt, "28");
+        assert_eq!(model(&rt, "/when"), json!("2026-12-28"), "{what}");
+    }
 }
 
 #[test]

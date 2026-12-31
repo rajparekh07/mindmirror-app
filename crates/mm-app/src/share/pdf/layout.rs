@@ -4,18 +4,25 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
+use mm_ui::CellAlign;
+
 use super::super::glyphs::{Fallback, stream};
 use super::blocks::Block;
 use super::image::{Encoded, encode_image};
 use super::text::{
-    Face, Line, Span, pdf_string, pdf_text_string, spans, width, win_ansi, wrap, wrap_code,
+    Face, Line, Span, longest_word, pdf_string, pdf_text_string, spans, width, win_ansi, wrap,
+    wrap_code,
 };
 use super::{
-    BODY, BODY_LH, CODE, CODE_LH, CONTENT_W, GREY, HEADINGS, IMAGE_PX, INDENT, MARGIN_BOTTOM,
-    MARGIN_TOP, MARGIN_X, MAX_CELL_LINES, MAX_IMAGE_TOTAL, MAX_IMAGES, PAGE_H, PAGE_W,
+    BODY, BODY_LH, CELL, CELL_LH, CELL_PAD, CODE, CODE_LH, CONTENT_W, GREY, HEADINGS, IMAGE_PX,
+    INDENT, MARGIN_BOTTOM, MARGIN_TOP, MARGIN_X, MAX_CELL_LINES, MAX_IMAGE_TOTAL, MAX_IMAGES,
+    MAX_WORD_W, PAGE_H, PAGE_W,
 };
 use crate::editor::attachments::MAX_IMAGE_BYTES;
 use crate::editor::media;
+
+/// Code's size beside the text around it.
+const CODE_SCALE: f32 = 0.92;
 
 pub(super) struct Doc<'a> {
     /// Each page's content stream.
@@ -35,6 +42,77 @@ pub(super) struct Doc<'a> {
     /// Bytes in `images`, held under `image_budget` ([`MAX_IMAGE_TOTAL`]).
     pub(super) image_bytes: usize,
     pub(super) image_budget: usize,
+}
+
+/// A table's column: which it is, how it lines up, the least width it should get, and the width
+/// that fits its widest cell on one line.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Column {
+    pub(super) at: usize,
+    pub(super) align: CellAlign,
+    pub(super) least: f32,
+    pub(super) natural: f32,
+}
+
+/// `columns` in parts that each fit in `max` with every column at its least width. The first
+/// column, which says what a row is, starts each part.
+pub(super) fn in_parts(columns: &[Column], max: f32) -> Vec<Vec<Column>> {
+    let Some((first, rest)) = columns.split_first() else {
+        return Vec::new();
+    };
+    let mut parts = vec![vec![*first]];
+    let mut used = first.least;
+    for c in rest {
+        if used + c.least > max
+            && let Some(part) = parts.last()
+            && part.len() > 1
+        {
+            parts.push(vec![*first]);
+            used = first.least;
+        }
+        if let Some(part) = parts.last_mut() {
+            part.push(*c);
+        }
+        used += c.least;
+    }
+    parts
+}
+
+/// The columns' widths in `max`: what each asks for when that fits. Otherwise every column gets
+/// up to the same width, and what narrower ones don't need goes to the others.
+pub(super) fn share_width(columns: &[Column], max: f32) -> Vec<f32> {
+    let at = |level: f32| -> Vec<f32> {
+        columns
+            .iter()
+            .map(|c| level.clamp(c.least, c.natural.max(c.least)))
+            .collect()
+    };
+    let (mut low, mut high) = (0.0, columns.iter().map(|c| c.natural).fold(0.0, f32::max));
+    if at(high).iter().sum::<f32>() <= max {
+        return at(high);
+    }
+    for _ in 0..24 {
+        let level = (low + high) / 2.0;
+        if at(level).iter().sum::<f32>() <= max {
+            low = level;
+        } else {
+            high = level;
+        }
+    }
+    at(low)
+}
+
+/// A table row's height: its tallest cell, and the space around it.
+fn row_height(row: &[Vec<Line>]) -> f32 {
+    row.iter().map(Vec::len).max().unwrap_or(1).max(1) as f32 * CELL_LH + 4.0
+}
+
+/// How wide `line` is as [`Doc::draw_line`] draws it, code a little smaller.
+fn drawn_width(line: &Line, size: f32) -> f32 {
+    line.last().map_or(0.0, |(x, s)| {
+        let code = s.face == Face::Code && s.run.is_none();
+        x + s.width(if code { size * CODE_SCALE } else { size })
+    })
 }
 
 impl<'a> Doc<'a> {
@@ -87,7 +165,7 @@ impl<'a> Doc<'a> {
         let mut s = String::new();
         for (dx, span) in line {
             let size = if span.face == Face::Code {
-                size * 0.92
+                size * CODE_SCALE
             } else {
                 size
             };
@@ -195,12 +273,12 @@ impl<'a> Doc<'a> {
                             "0.95 g {MARGIN_X:.2} {:.2} {CONTENT_W:.2} {CODE_LH:.2} re f",
                             top - CODE_LH
                         );
-                        self.draw_line(MARGIN_X + 8.0, &w, CODE / 0.92, CODE_LH);
+                        self.draw_line(MARGIN_X + 8.0, &w, CODE / CODE_SCALE, CODE_LH);
                     }
                 }
                 self.gap(6.0);
             }
-            Block::Table(rows) => self.table(rows),
+            Block::Table(aligns, rows) => self.table(aligns, rows),
             Block::Image(label, target) => self.image(label, target),
             Block::Rule => {
                 self.gap(6.0);
@@ -337,83 +415,103 @@ impl<'a> Doc<'a> {
         Some((self.images.len(), w, h))
     }
 
-    fn table(&mut self, rows: &[Vec<String>]) {
+    /// A table: each column as wide as its widest cell when they all fit, else sharing the page.
+    /// One with too many columns for that prints in parts, one under the other, each starting
+    /// with the table's first column.
+    fn table(&mut self, aligns: &[CellAlign], rows: &[Vec<String>]) {
         let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
         if cols == 0 {
             return;
         }
-        let size = 10.0;
-        let lh = 14.0;
-        let pad = 6.0;
-        let mut cell_spans: Vec<Vec<Vec<Span>>> = Vec::with_capacity(rows.len());
+        let mut cells: Vec<Vec<Vec<Span>>> = Vec::with_capacity(rows.len());
         for (r, row) in rows.iter().enumerate() {
             let face = if r == 0 { Face::Bold } else { Face::Regular };
-            let mut cells = Vec::with_capacity(cols);
-            for c in 0..cols {
-                let t = row.get(c).map(String::as_str).unwrap_or("");
-                cells.push(spans(t, face, &mut self.fallback));
-            }
-            cell_spans.push(cells);
+            let texts = (0..cols).map(|c| row.get(c).map_or("", String::as_str));
+            cells.push(texts.map(|t| self.spans(t, face)).collect());
         }
-        // Each column as wide as its widest cell, scaled down to fit the page.
-        let natural: Vec<f32> = (0..cols)
-            .map(|c| {
-                cell_spans
-                    .iter()
-                    .map(|row| row[c].iter().map(|s| s.width(size)).sum::<f32>())
-                    .fold(24.0_f32, f32::max)
-                    + 2.0 * pad
-                    + 1.0
+        let widest = |c: usize, of: &dyn Fn(&[Span]) -> f32| {
+            let w = cells.iter().map(|row| of(&row[c])).fold(24.0_f32, f32::max);
+            w + 2.0 * CELL_PAD + 1.0
+        };
+        let columns: Vec<Column> = (0..cols)
+            .map(|c| Column {
+                at: c,
+                align: aligns.get(c).copied().unwrap_or(CellAlign::Start),
+                least: widest(c, &|s| longest_word(s, CELL).min(MAX_WORD_W)),
+                natural: widest(c, &|s| s.iter().map(|s| s.width(CELL)).sum()),
             })
             .collect();
-        let total: f32 = natural.iter().sum();
-        let widths: Vec<f32> = if total <= CONTENT_W {
-            natural
-        } else {
-            let even = CONTENT_W / cols as f32;
-            // Narrow columns keep their width; the rest share what's left.
-            let narrow: f32 = natural.iter().filter(|w| **w <= even).sum();
-            let wide: f32 = natural.iter().filter(|w| **w > even).sum();
-            let left = CONTENT_W - narrow;
-            natural
-                .iter()
-                .map(|w| if *w <= even { *w } else { w / wide * left })
-                .collect()
-        };
         self.gap(4.0);
-        for (r, row) in cell_spans.iter().enumerate() {
-            let laid: Vec<Vec<Line>> = row
-                .iter()
-                .zip(&widths)
-                .map(|(s, w)| {
-                    let mut l = wrap(s, size, w - 2.0 * pad);
-                    l.truncate(MAX_CELL_LINES);
-                    l
-                })
-                .collect();
-            let n = laid.iter().map(Vec::len).max().unwrap_or(1).max(1);
-            let h = n as f32 * lh + 4.0;
-            self.room(h);
-            let top = self.y + 2.0;
-            let mut x = MARGIN_X;
-            for (cell, w) in laid.iter().zip(&widths) {
-                for (i, l) in cell.iter().enumerate() {
-                    self.y = top + i as f32 * lh;
-                    self.draw_line(x + pad, l, size, lh);
-                }
-                x += w;
+        for (i, part) in in_parts(&columns, CONTENT_W).iter().enumerate() {
+            if i > 0 {
+                self.gap(10.0);
             }
-            self.used = true;
-            self.y = top + n as f32 * lh + 2.0;
-            let y = PAGE_H - self.y;
-            let (g, lw) = if r == 0 { (0.55, 0.8) } else { (0.85, 0.5) };
-            let _ = writeln!(
-                self.page(),
-                "{g} G {lw} w {MARGIN_X:.2} {y:.2} m {:.2} {y:.2} l S",
-                MARGIN_X + widths.iter().sum::<f32>()
-            );
+            self.table_part(part, &cells);
         }
         self.gap(6.0);
+    }
+
+    /// The columns of `part`, all its rows. The header prints again at the top of every page the
+    /// rows run on to.
+    fn table_part(&mut self, part: &[Column], cells: &[Vec<Vec<Span>>]) {
+        let widths = share_width(part, CONTENT_W);
+        let rows: Vec<Vec<Vec<Line>>> = cells
+            .iter()
+            .map(|row| {
+                part.iter()
+                    .zip(&widths)
+                    .map(|(c, w)| {
+                        let mut l = wrap(&row[c.at], CELL, w - 2.0 * CELL_PAD);
+                        l.truncate(MAX_CELL_LINES);
+                        l
+                    })
+                    .collect()
+            })
+            .collect();
+        let Some((header, body)) = rows.split_first() else {
+            return;
+        };
+        let page = PAGE_H - MARGIN_TOP - MARGIN_BOTTOM;
+        let header_h = row_height(header);
+        // The header stays with the first row under it.
+        let first = header_h + body.first().map_or(0.0, |r| row_height(r));
+        self.room(if first <= page { first } else { header_h });
+        self.table_row(part, &widths, header, true);
+        for row in body {
+            let (h, pages) = (row_height(row), self.pages.len());
+            self.room(h);
+            if self.pages.len() > pages && header_h + h <= page {
+                self.table_row(part, &widths, header, true);
+            }
+            self.table_row(part, &widths, row, false);
+        }
+    }
+
+    /// One row's cells and the line under it, at `self.y`, where there's room for them.
+    fn table_row(&mut self, part: &[Column], widths: &[f32], row: &[Vec<Line>], header: bool) {
+        let top = self.y + 2.0;
+        let mut x = MARGIN_X;
+        for ((column, cell), w) in part.iter().zip(row).zip(widths) {
+            for (i, line) in cell.iter().enumerate() {
+                let spare = (w - 2.0 * CELL_PAD - drawn_width(line, CELL)).max(0.0);
+                let dx = match column.align {
+                    CellAlign::Start => 0.0,
+                    CellAlign::Center => spare / 2.0,
+                    CellAlign::End => spare,
+                };
+                self.y = top + i as f32 * CELL_LH;
+                self.draw_line(x + CELL_PAD + dx, line, CELL, CELL_LH);
+            }
+            x += w;
+        }
+        self.used = true;
+        self.y = top + row_height(row) - 2.0;
+        let y = PAGE_H - self.y;
+        let (g, lw) = if header { (0.55, 0.8) } else { (0.85, 0.5) };
+        let _ = writeln!(
+            self.page(),
+            "{g} G {lw} w {MARGIN_X:.2} {y:.2} m {x:.2} {y:.2} l S"
+        );
     }
 
     /// The PDF file: catalog, pages, the five fonts, each page's content and its number.

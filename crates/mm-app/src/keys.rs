@@ -99,11 +99,11 @@ pub(super) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     // ⌘F: Find in Note, while the note's page is showing. ⌘G and ⇧⌘G: next and previous match.
-    if ev.is_command('f') && only_primary && s.page_zooms() {
+    if ev.is_command('f') && only_primary && s.can_find() {
         open_find(s, tx);
         return true;
     }
-    if ev.is_command('g') && s.find.open && s.page_zooms() && !m.alt && (!mac || !m.ctrl) {
+    if ev.is_command('g') && s.find.open && s.can_find() && !m.alt && (!mac || !m.ctrl) {
         (FIND_ACTS.step)(s, !m.shift, tx);
         return true;
     }

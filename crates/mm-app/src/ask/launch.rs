@@ -52,10 +52,10 @@ pub(crate) fn ready_folder(folder: &Path) -> Result<(), String> {
 
 /// Whether this run may start an agent. A headless render (a scene, a snapshot) may not: the
 /// agents on a new install are the user's own, signed in, and a picture needs none of them. One
-/// given a settings file of its own (`$MINDMIRROR_SETTINGS`) starts the agents in it.
+/// given a settings file of its own (`$MINDMIRROR_SETTINGS`) starts the agents in it, but a scene
+/// doesn't: that file is the user's own when their shell always names it.
 pub fn agents_may_start() -> bool {
-    !rune::is_headless()
-        || std::env::var_os(mm_settings::SETTINGS_ENV).is_some_and(|v| !v.is_empty())
+    !rune::is_headless() || crate::state::settings_named()
 }
 
 /// Starts `launch`, or stands in for it with a link that says why it can't.
