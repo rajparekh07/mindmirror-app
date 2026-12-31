@@ -1,0 +1,18 @@
+Package: mindmirror
+Version: @VERSION@
+Architecture: amd64
+Maintainer: mindmirror contributors <https://github.com/rajparekhinc/mindmirror-app/issues>
+Homepage: https://rajparekhinc.com/mindmirror/
+Section: editors
+Priority: optional
+Installed-Size: @SIZE@
+Depends: libc6 (>= @GLIBC@), libgcc-s1, libfontconfig1, libxkbcommon0, libwayland-client0 | libxkbcommon-x11-0
+Recommends: libxkbcommon-x11-0, libvulkan1, mesa-vulkan-drivers, xdg-desktop-portal, xdg-utils, fonts-noto-color-emoji
+Suggests: nodejs, npm
+Description: Notes, with your agents in them
+ A minimal notes editor. You type in a clean page, ask an agent about a line
+ with Ctrl+Enter, and the answer lands right under it. Notes are Markdown files
+ in a folder of yours.
+ .
+ The Linux version is a beta. Please report what doesn't work at
+ https://github.com/rajparekhinc/mindmirror-app/issues

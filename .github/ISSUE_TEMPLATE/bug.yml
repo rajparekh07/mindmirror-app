@@ -12,8 +12,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: mindmirror and macOS versions
-      placeholder: mindmirror 0.0.2, macOS 15.2
+      label: mindmirror and macOS or Linux versions
+      placeholder: mindmirror 0.0.3, macOS 15.2 (or Ubuntu 24.04, GNOME)
     validations:
       required: true
   - type: input
