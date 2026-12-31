@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=mindmirror
+GenericName=Notes
+Comment=Notes, with your agents in them
+Exec=mindmirror
+Icon=co.parekhs.mindmirror
+Terminal=false
+StartupNotify=true
+StartupWMClass=co.parekhs.mindmirror
+Categories=Utility;TextEditor;
+Keywords=notes;markdown;agent;

@@ -1,6 +1,7 @@
 # Making a release
 
-For maintainers. You need a Mac with Apple silicon, Xcode's command line tools, the `rune` CLI (see
+For maintainers. The Mac download comes first, then the [Linux](#linux) ones. For the Mac one you
+need a Mac with Apple silicon, Xcode's command line tools, the `rune` CLI (see
 [README.md](README.md#build-and-run)), an Apple Developer ID Application certificate and a notary
 profile in your keychain (`xcrun notarytool store-credentials`).
 
@@ -25,9 +26,38 @@ profile in your keychain (`xcrun notarytool store-credentials`).
    `dist/` under exactly their names: `mindmirror.dmg`, which the web page's download button and
    the app's updater get, and `mindmirror-update.json`, which tells the app there's a new version.
    Without the second one, nobody is offered the update. Say what changed in a few plain lines.
-6. Download both files back from the draft and compare their SHA-256 with the ones the script printed.
-7. Publish it as the latest release, not a pre-release. Then try the button on
+6. Build the Linux downloads from the same commit, as in [Linux](#linux), and attach both to the
+   same draft under the names the script gives them.
+7. Download all four files back from the draft and compare their SHA-256 with the ones the scripts
+   printed.
+8. Publish it as the latest release, not a pre-release. Then try the button on
    [the web page](https://rajparekhinc.com/mindmirror/).
+
+## Linux
+
+You need Docker on a Linux computer with an Intel or AMD processor.
+
+```sh
+scripts/release-linux.sh
+```
+
+It builds the commit you have checked out, in Debian 11 so that the app starts on any distribution
+from 2020 or later, and leaves two files in `dist/`:
+
+- `mindmirror-linux-x86_64.deb` for Ubuntu, Debian and what's based on them. It installs with a
+  double-click and brings the libraries the app looks for.
+- `mindmirror-linux-x86_64.tar.gz` for every other distribution, with an `install.sh` that adds the
+  app to the apps menu.
+
+The script stops if the app needs a newer glibc, links a library that not every distribution has,
+or has a folder of the building computer in it. Neither file is signed.
+
+The Linux version is a beta: say so in the release notes, with what hasn't been tried (see
+[README.md](README.md#install-on-linux-beta)), until people have used it on real desktops.
+
+Before you attach them, install the `.deb` on Ubuntu and the archive on Fedora, on a desktop: open
+mindmirror from the apps menu, write a note, ask an agent, open the menu button's Licences, quit
+and open it again.
 
 ## Trying an update
 
@@ -74,6 +104,8 @@ published: these builds look for updates at this Mac (`http://127.0.0.1:8765`), 
    - open the app from the disk image instead of Applications
    - ask an agent something long and press Update while it answers: it has to wait
 6. Stop the server, put your own app back and delete the scratch clone and `~/mm-try`.
+
+## What stays on your Mac
 
 The certificate, the notary password and the profile stay on the maintainer's Mac. They never go in
 the repository or in GitHub's secrets.

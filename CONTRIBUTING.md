@@ -4,8 +4,9 @@
 
 Feel free to create them. Anyone can, and you don't need approval.
 
-For a bug, say what you did, what happened and what you expected. Add your macOS version and which
-agent you were using. Notes and agent logs can hold private things, so check what you paste.
+For a bug, say what you did, what happened and what you expected. Add your macOS or Linux version
+and which agent you were using. Notes and agent logs can hold private things, so check what you
+paste.
 
 For a feature, say what you're trying to do. A screenshot or a sketch helps.
 
