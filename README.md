@@ -145,6 +145,12 @@ folder later (Choose… or Use Default) doesn't copy the notes back out of iClou
 each of its states, light and dark. [AGENTS.md](AGENTS.md) says more about each crate, the checks to
 run and the rules to keep, for people and for agents.
 
+## Crash log
+
+If mindmirror closes by itself, `~/Library/Logs/mindmirror/crashes.log` says where in the code it
+happened: one line with the time, the version and the place. The error's own text is left out, since
+it can quote a note. The file stays on your computer and under 16 KB.
+
 ## History
 
 Each note's agent activity is kept in `.mindmirror/history/NOTE_ID.jsonl` and shown with
