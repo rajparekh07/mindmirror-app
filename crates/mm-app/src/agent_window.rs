@@ -486,12 +486,14 @@ pub fn view(s: &State, look: &Look, system: System) -> Option<El> {
 
     let Some(name) = agent else {
         panel = panel.child(
-            text("No agent is set up. Add one in Settings (⌘,).")
-                .key("agent-window-no-agent")
-                .role("status")
-                .font(NOTE)
-                .color(look.secondary)
-                .wrap(),
+            text(crate::desktop::words(
+                "No agent is set up. Add one in Settings (⌘,).",
+            ))
+            .key("agent-window-no-agent")
+            .role("status")
+            .font(NOTE)
+            .color(look.secondary)
+            .wrap(),
         );
         return Some(place(panel, w));
     };

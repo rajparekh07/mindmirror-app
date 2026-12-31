@@ -183,8 +183,8 @@ reject_match() {
 # The empty window.
 shot_as both - light empty-light
 shot_as both - dark empty-dark
-# The setup guide a new install opens on.
-shot both - guide guide-dark
+# The setup guide a new install opens on, and the same on a Linux desktop.
+shot both - guide guide-dark linux linux-dark
 # A note in every v1 format (headings, lists, tasks, marks, code block).
 shot both 1000x980 sample sample-dark
 # The formatting toolbar over a note with a quote, underline and strikethrough: glass, and solid
@@ -296,10 +296,14 @@ for name in empty-light empty-dark; do
 done
 
 # The setup guide: a dated note, open on the page.
-for scene in guide guide-dark; do
+for scene in guide guide-dark linux linux-dark; do
   need "$scene" window/sidebar/list/group-today window/main/page-scroll/page/edited/edited-line \
     window/main/page-scroll/page/note
 done
+# Only Linux has the menu button: a Mac has a menu bar.
+need_key linux /app-menu
+need_key linux-dark /app-menu
+reject_key guide /app-menu
 
 for scene in sample sample-dark; do
   need "$scene" window/main/page-scroll/page/note

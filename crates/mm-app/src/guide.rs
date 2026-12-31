@@ -12,14 +12,22 @@
 //! and the two web pages where people get an agent. The [`prompt`] has an agent add itself to
 //! mindmirror's settings.
 
+use std::borrow::Cow;
 use std::path::Path;
 
+use crate::desktop::words;
 use crate::editor::media;
 use crate::notes::Notes;
 use crate::{Disk, State};
 
-/// The guide's Markdown, exactly as the editor writes it, so opening it changes nothing.
+/// The guide's Markdown, exactly as the editor writes it, so opening it changes nothing. As a Mac
+/// has it: [`text`] is this computer's.
 pub const TEXT: &str = include_str!("guide.md");
+
+/// The guide with this computer's keys.
+pub fn text() -> Cow<'static, str> {
+    words(TEXT)
+}
 
 /// The guides of earlier versions, whose copies may still be in a notes folder. When `guide.md`
 /// changes after a release, the released text goes here.
@@ -30,7 +38,9 @@ const READY: &str = "What can I cook with eggs, rice and spinach?";
 
 /// Whether a note's file holds a guide as mindmirror wrote it.
 pub fn is_guide(file: &[u8]) -> bool {
-    file == TEXT.as_bytes() || EARLIER.iter().any(|t| file == t.as_bytes())
+    file == text().as_bytes()
+        || file == TEXT.as_bytes()
+        || EARLIER.iter().any(|t| file == t.as_bytes())
 }
 
 impl State {
@@ -47,9 +57,9 @@ impl State {
         {
             return false;
         }
-        let mut notes = Notes::from_markdown(&[TEXT]);
+        let mut notes = Notes::from_markdown(&[&text()]);
         let title = notes.open().title();
-        let file = match lib.create_in(None, &title, TEXT) {
+        let file = match lib.create_in(None, &title, &text()) {
             Ok(file) => file,
             Err(e) => {
                 eprintln!("mindmirror: can't write the setup guide: {e}");
@@ -87,7 +97,7 @@ pub fn prompt(settings: &str) -> String {
         .filter_map(|p| serde_json::to_string(&p.agent()).ok())
         .map(|entry| entry + "\n")
         .collect();
-    include_str!("guide_prompt.md")
+    words(include_str!("guide_prompt.md"))
         .replace("{settings}", settings)
         .replace("{agents}", known.trim_end())
 }

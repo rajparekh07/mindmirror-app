@@ -35,6 +35,17 @@ pub fn bar_start(leading: f32, edge: f32) -> f32 {
     }
 }
 
+/// The room to leave at a bar's end: past the window's own controls (`trailing`, from
+/// `Cx::chrome_insets`), or `edge` from the window's edge when there are none. A Mac has none
+/// there; GNOME puts the close button there.
+pub fn bar_end(trailing: f32, edge: f32) -> f32 {
+    if trailing > 0.0 {
+        trailing + AFTER_CONTROLS
+    } else {
+        edge
+    }
+}
+
 /// Row title: Notes' 13 pt bold. Preview: 12 pt regular.
 const ROW_TITLE: TextStyle = TextStyle::new(13.0, 700.0).lh(17.0);
 const ROW_PREVIEW: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
@@ -137,6 +148,8 @@ pub struct Bar {
     /// The room the window's own controls take at the bar's leading edge (the macOS traffic
     /// lights, once the app draws its titlebar); 0 under a standard title bar.
     pub leading: f32,
+    /// The room they take at the bar's end, as GNOME's close button does; 0 on a Mac.
+    pub trailing: f32,
     /// The History view is showing.
     pub history: bool,
     /// The toolbar's glass, for this appearance.
@@ -146,6 +159,8 @@ pub struct Bar {
     pub tools: Option<El>,
     /// Share ([`crate::share::open_menu`]), in the trailing capsule before History.
     pub share: Option<El>,
+    /// The menu for what a Mac has in its menu bar, last in the bar ([`crate::desktop`]).
+    pub menu: Option<El>,
     /// Search in the note, in a round capsule at the bar's end. A slot for its own change.
     pub search: Option<El>,
     /// The line about a newer version, under the page while the list is hidden.
@@ -468,7 +483,7 @@ fn main<S: 'static>(
         .h(BAR_H)
         .w_full()
         .pl(bar_start(leading, 12.0))
-        .pr(12.0)
+        .pr(bar_end(slots.trailing, 12.0))
         .gap(4.0)
         .center_y()
         .window_drag();
@@ -496,6 +511,12 @@ fn main<S: 'static>(
     if let Some(search) = slots.search {
         bar = bar.child(
             crate::toolbar::capsule(&g, "search-tools", "Search", vec![search])
+                .ml(crate::toolbar::CAPSULE_GAP),
+        );
+    }
+    if let Some(menu) = slots.menu {
+        bar = bar.child(
+            crate::toolbar::capsule(&g, "menu-tools", "Menu", vec![menu])
                 .ml(crate::toolbar::CAPSULE_GAP),
         );
     }
@@ -589,11 +610,12 @@ fn bar_button<S: 'static>(
     glyph: &'static Icon,
     f: fn(&mut S, &mut Tx),
 ) -> El {
+    let keys = crate::desktop::words(keys);
     el().key(key)
         .role("button")
         .label(label)
-        .shortcut_hint(keys)
         .help(format!("{label} ({keys})"))
+        .shortcut_hint(keys)
         .focusable(true)
         .size(30.0, 28.0)
         .center()
