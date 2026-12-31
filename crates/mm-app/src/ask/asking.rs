@@ -6,6 +6,7 @@ use std::path::Path;
 use mm_acp::PromptBlock;
 
 use super::agents::short_name;
+use super::launch::ready_folder;
 use super::line::{mention_blocks, tidy_request};
 use super::{
     Answer, AskEvent, Asks, CardAsk, Earlier, LINE_LEAD, Lookup, MARK, NoLookup, PREFIX, Request,
@@ -432,9 +433,12 @@ impl Asks {
             return;
         };
         // Agents look for workspace skills in the folder they work in: teach them mindmirror's
-        // components there, once per run and folder, before the first session opens.
+        // components there, once per run and folder, before the first session opens. On a first
+        // launch that's before the window has made the folder, so it's made here; one that can't
+        // be made yet is tried again with the next session.
         if let Some(folder) = &self.notes_folder
             && self.skill_folder.as_ref() != Some(folder)
+            && ready_folder(folder).is_ok()
         {
             self.skill_folder = Some(folder.clone());
             install_skill(&self.rules.guard, folder);
