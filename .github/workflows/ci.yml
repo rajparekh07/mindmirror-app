@@ -1,13 +1,17 @@
 name: CI
 
+# Every check REVIEW.md asks for, split into jobs that run at the same time. On a pull request
+# GitHub checks out the PR merged with main, so a green run is the full run REVIEW.md asks for.
 on:
   push:
     branches: [main]
   pull_request:
 
+# A newer push to a pull request replaces the run still going. Runs on main finish, because they
+# save the caches the pull requests start from.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The jobs only read the repo; caches and artifacts don't need the token.
 permissions:
@@ -15,24 +19,78 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # Full debug info made the test binaries big enough to fill the runner's disk, and the linker
-  # died with a bus error (SIGBUS on its memory-mapped output). Line tables keep backtraces.
+  # Full debug info makes the test binaries big and slow to link. Line tables keep backtraces.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
   RUNE_REV: a29d16a1a9afc0e76fe28f85fd63ccce846ae600
 
 jobs:
-  linux:
+  format:
+    name: Format and icon
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      # The runner image ships about 30 GB of SDKs this build never uses; the link steps need the
-      # room (see CARGO_PROFILE_DEV_DEBUG above).
-      - name: Free disk space
-        run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h /
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: actions/checkout@v4
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: App icon matches the script that draws it
+        run: scripts/make-icon.py --check
+
+  check:
+    name: Examples and rune check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: check
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Cache the rune CLI
+        id: rune-cli
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cargo/bin/rune
+          key: rune-cli-${{ runner.os }}-${{ env.RUNE_REV }}
+
+      - name: Install the rune CLI at the pinned revision
+        if: steps.rune-cli.outputs.cache-hit != 'true'
+        run: cargo install --git https://github.com/anomalyco/rune --rev "$RUNE_REV" --locked rune-cli
+
+      # Examples (the mm-ui gallery) aren't built by the other jobs.
+      - name: Check examples compile
+        run: cargo check --workspace --examples --locked
+
+      - name: rune check (pins and cargo check)
+        run: rune check
+
+  # Each share builds for itself: with the cache from main that takes about a minute, less than
+  # handing the binaries from one machine to the next.
+  test:
+    name: Tests ${{ matrix.share }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
@@ -42,44 +100,84 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon0 libwayland-client0
 
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Cache the rune CLI
-        id: rune-cli
-        uses: actions/cache@v4
+      # The tests and the snapshots build the same crates, so they share one cache.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: ~/.cargo/bin/rune
-          key: rune-cli-${{ runner.os }}-${{ env.RUNE_REV }}
-
-      - name: Install the rune CLI at the pinned revision
-        if: steps.rune-cli.outputs.cache-hit != 'true'
-        run: cargo install --git https://github.com/anomalyco/rune --rev "$RUNE_REV" --locked rune-cli
-
-      - name: Format
-        run: cargo fmt --all --check
-
-      - name: App icon matches the script that draws it
-        run: scripts/make-icon.py --check
+          shared-key: build
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.share == 1 }}
 
       - name: Build
         run: cargo build --workspace --locked
 
+      # The number of shares is the size of the matrix, so no share can be left out.
       - name: Test
-        run: cargo test --workspace --locked
+        run: scripts/test-shard.py ${{ matrix.share }}/${{ strategy.job-total }}
 
-      # Examples (the mm-ui gallery) aren't built by the steps above. `check` keeps disk use down.
-      - name: Check examples compile
-        run: cargo check --workspace --examples --locked
+      - name: Disk left
+        if: always()
+        run: df -h /
 
-      - name: rune check (pins and cargo check)
-        run: rune check
+  snapshots:
+    name: Snapshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Install Linux runtime libraries (software Vulkan for headless renders)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon0 libwayland-client0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: build
+          save-if: false
+
+      - name: Build
+        run: cargo build --workspace --locked
 
       - name: Headless snapshots of every scene
         run: scripts/snapshot.sh out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: snapshots
           path: out/
           if-no-files-found: ignore
+
+  # The one result to look at: green only when every job above passed. A skipped or stopped job
+  # doesn't count as passed.
+  all:
+    name: All checks
+    if: always()
+    needs: [format, check, test, snapshots]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # On a pull request the commit checked is GitHub's merge of main (first parent) and the
+      # pull request's head (second parent).
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          git cat-file -p HEAD | awk '
+            /^$/ { exit }
+            $1 == "parent" { parents[++n] = $2 }
+            END { if (n == 2) print "Checked " parents[2] " merged with main at " parents[1] }
+          ' | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Results: $RESULTS" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ -n "$RESULTS" ]
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done

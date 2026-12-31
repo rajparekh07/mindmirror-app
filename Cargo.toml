@@ -34,3 +34,9 @@ unsafe_code = "forbid"
 # optimized even in debug builds: tests and debug runs then time scripts the way releases do.
 [profile.dev.package.rquickjs-sys]
 opt-level = 3
+
+# Everything from outside this workspace is built with some optimization: Rune draws every test's
+# window and every snapshot, and unoptimized that takes most of the time the checks take. Debug
+# assertions and overflow checks stay on, and mindmirror's own crates stay quick to rebuild.
+[profile.dev.package."*"]
+opt-level = 1
