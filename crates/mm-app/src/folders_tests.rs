@@ -1110,3 +1110,42 @@ fn a_folder_renamed_in_the_finder_and_made_again_under_its_old_name_is_followed(
     let plans = s.notes.iter().filter(|n| n.title() == "Plan").count();
     assert_eq!(plans, 1, "one Plan after reopening");
 }
+
+#[test]
+fn links_in_a_hidden_prompt_follow_a_move_in_the_frame_of_an_edit() {
+    let dir = TempDir::new();
+    let ask = "What is in [the map](Plan.assets/map.pdf)?";
+    dir.write("Plan.md", "Plan\n\nEnd\n");
+    dir.write("Plan.assets/map.pdf", "pdf");
+    dir.write("Work/Plan.md", "Plan\n");
+    let mut s = window(&dir);
+    let plan = s
+        .notes
+        .iter()
+        .find(|n| n.title() == "Plan" && n.folder.is_none())
+        .unwrap()
+        .id;
+    s.select(plan);
+    let ed = &mut s.notes.open_mut().editor;
+    ed.doc.set_caret("Plan\n".len());
+    // As typed: the link is text.
+    ed.doc.insert(ask);
+    s.asks.reopen(ed, ask, "A map.", None).expect("an answer");
+    ed.doc.set_caret(0);
+    let mut rt = runtime(s);
+    assert_eq!(hidden(&rt), 1, "the prompt is out of sight");
+    // A key, and before the next frame the note moves and gets a new name.
+    let s = &mut rt.state;
+    s.asks.before_edit(&mut s.notes.open_mut().editor);
+    assert!(s.move_note(plan, Some("Work".into())));
+    s.asks.after_edit(&mut s.notes.open_mut().editor);
+    let text = &s.notes.open().editor.doc.text;
+    assert!(text.contains("(Plan%202.assets/map.pdf)"), "{text}");
+    let saved = dir.read("Work/Plan 2.md");
+    assert!(saved.contains("(Plan%202.assets/map.pdf)"), "{saved}");
+}
+
+fn hidden(rt: &Runtime<State>) -> usize {
+    let s = &rt.state;
+    s.asks.hidden_prompts(&s.notes.open().editor).len()
+}

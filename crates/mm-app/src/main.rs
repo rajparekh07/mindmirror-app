@@ -505,9 +505,14 @@ impl State {
     fn quit(&mut self) {
         let now = Instant::now();
         // Cards agents are still changing are saved as far as they got, in every note.
-        let elsewhere = asking::settle_cards(&mut self.notes, now, |_| false);
+        let mut elsewhere = asking::settle_cards(&mut self.notes, now, |_| false);
         self.flush_cards(now);
         self.sync(now);
+        for n in self.notes.iter_mut() {
+            if self.asks.take_own_lines(&mut n.editor) {
+                elsewhere.push(n.id);
+            }
+        }
         for id in elsewhere {
             self.sync_note(id, now);
         }

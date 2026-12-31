@@ -71,4 +71,21 @@ impl Asks {
             r
         }
     }
+
+    /// Takes the lines answers were given out of the note, as mindmirror quits: its answers go
+    /// too, and an empty line nobody typed would stay. True when there were any.
+    pub fn take_own_lines(&self, ed: &mut Editor) -> bool {
+        let lines: Vec<_> = self
+            .anchors(ed)
+            .filter_map(|(r, id)| {
+                let line = self.mark_and_line(id, ed, r.clone());
+                (line != r).then_some(line)
+            })
+            .collect();
+        for r in lines.iter().rev() {
+            ed.doc.set_selection(r.start, r.end);
+            ed.doc.insert("");
+        }
+        !lines.is_empty()
+    }
 }
