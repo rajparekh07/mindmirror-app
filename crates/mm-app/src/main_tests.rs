@@ -348,3 +348,11 @@ fn a_long_note_scrolls_and_keeps_the_caret_in_view() {
         "caret {caret:?} inside the page's view {view:?}"
     );
 }
+
+/// Attach File… and choosing the notes folder open the system's own dialog. Rune has it only with
+/// its `native-file-dialog` feature, which is off by default: without it both show an error, and
+/// this doesn't compile.
+#[test]
+fn rune_is_built_with_the_systems_file_dialogs() {
+    let _system: fn() -> rune::FileDialogs = rune::FileDialogs::native;
+}

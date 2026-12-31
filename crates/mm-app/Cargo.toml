@@ -9,7 +9,9 @@ default-run = "mm-app"
 [dependencies]
 # Export file names are compared as a Mac's disk compares them. Already in the workspace through mm-store.
 unicode-normalization = "0.1.26"
-rune = { workspace = true, default-features = true, features = ["jpeg-encode"] }
+# "native-file-dialog": the system's Open dialog, for Attach File… and choosing the notes folder.
+# Rune leaves it off by default, and both then only show an error.
+rune = { workspace = true, default-features = true, features = ["jpeg-encode", "native-file-dialog"] }
 # The PDF export: shaping and outlines of text the PDF's base fonts lack, the computer's fonts
 # to draw it with, and compressing the file. Rune's own crates, already built as part of rune.
 rune-font.workspace = true
