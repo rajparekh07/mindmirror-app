@@ -196,7 +196,8 @@ jobs:
           RUST: ${{ needs.changes.outputs.rust }}
         run: |
           echo "changes $CHANGES, format $FORMAT, check $CHECK, test $TEST, snapshots $SNAPSHOTS, touches the app: $RUST"
-          [ "$CHANGES" = success ] && [ "$FORMAT" = success ]
+          [ "$CHANGES" = success ]
+          [ "$FORMAT" = success ]
           if [ "$RUST" = false ]; then
             [ "$CHECK" = skipped ] && [ "$TEST" = skipped ] && [ "$SNAPSHOTS" = skipped ]
           else
