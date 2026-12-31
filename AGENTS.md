@@ -5,7 +5,8 @@ GPU-rendered UI framework. Every check you need runs headless on Linux; you neve
 
 ## Before you hand work back
 
-Run all of these and keep them green. CI (`.github/workflows/ci.yml`) runs the same steps.
+Run what your change can affect and keep all of these green. CI (`.github/workflows/ci.yml`) runs the
+same steps on every pull request.
 
 ```sh
 cargo fmt --all --check
@@ -38,8 +39,8 @@ the PNGs it writes in `assets/icon/mindmirror.iconset`.
 ## Pull requests
 
 Every PR is reviewed against [REVIEW.md](REVIEW.md) by someone who didn't write it. Merge your own PR
-only when the newest review says `Review: approved at <your head sha>` and CI on that commit is
-green. Put a "Not verified" list in the description for anything you couldn't check here.
+only when a maintainer has approved your head commit and **All checks** is green on it. Put a "Not
+verified" list in the description for anything you couldn't check here.
 
 ## Checking UI headless
 
