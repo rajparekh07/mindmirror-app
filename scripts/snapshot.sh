@@ -201,6 +201,8 @@ shot both 1100x900 zoomed zoomed-dark zoomed-out zoomed-cards
 # search and a save that failed.
 shot both - notes notes-dark dated dated-dark pinned pinned-dark folders folders-dark \
   folders-delete folders-rename-dark find find-dark hidden hidden-dark search save-error
+# The icon beside the line that's ready to ask.
+shot png 900x500 answer-style answer-style-dark answer-style-text answer-style-rich-dark
 # An answer block under its ask, in each state (no agent runs; the scene feeds the answer in).
 shot png 900x980 ask-waiting ask-streaming ask-done ask-done-dark ask-folded ask-kept \
   ask-stopped ask-error ask-sign-in ask-signing-in ask-crashed ask-follow-up ask-permission \

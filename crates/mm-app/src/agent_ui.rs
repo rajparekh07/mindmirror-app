@@ -784,6 +784,10 @@ pub fn handle(
                         return false;
                     }
                 }
+                if showing && asks.text_only(&ask) {
+                    call.reply(tool(crate::answer_style::REFUSED));
+                    return false;
+                }
                 // Cards that name their agent use the name the user gave it in settings, never
                 // the name the agent reports for itself.
                 if let Some(name) = asks.settings_name_given(&ask) {

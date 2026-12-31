@@ -62,6 +62,7 @@ use std::sync::mpsc;
 use mm_acp::PromptBlock;
 use rune::TextEdit;
 
+use crate::answer_style::AnswerStyle;
 use crate::editor::markdown;
 use crate::faces::Face;
 pub use agents::Seen;
@@ -231,6 +232,8 @@ pub struct Answer {
     /// This turn's edits to the note wait until it ends, then go on one card, also with full
     /// access ([`Asks::show_edits_first`]).
     pub edits_first: bool,
+    /// This turn was asked for in text only ([`crate::answer_style`]).
+    pub text_only: bool,
     /// Those edits, so far.
     held: Option<Held>,
     /// The agent made a card of its own in this answer.
@@ -285,6 +288,7 @@ impl Answer {
             has_ui: false,
             proposed: false,
             edits_first: false,
+            text_only: false,
             held: None,
             new_cards: false,
             lent: Vec::new(),
@@ -573,6 +577,11 @@ pub struct Asks {
     resumed_ahead: Option<(String, ThreadId, String)>,
     /// The key of the note new asks are made in (`NoteId::key`), set by the window.
     pub note: String,
+    /// How the next ask or follow-up is to be answered, set by the window before each.
+    pub style: AnswerStyle,
+    /// Threads whose session hasn't had [`mm_mcp::tools::UI_GUIDE`] yet: all they were asked for
+    /// is text.
+    unguided: HashSet<ThreadId>,
     /// Each thread's note, and the threads whose session setup went to the link.
     thread_notes: HashMap<ThreadId, String>,
     set_up: std::collections::HashSet<ThreadId>,
@@ -645,6 +654,8 @@ struct Action {
     card: Option<CardAsk>,
     /// See [`Answer::edits_first`].
     edits_first: bool,
+    /// See [`Answer::text_only`].
+    text_only: bool,
 }
 
 /// The edits an agent proposed in a turn whose edits wait for its end.
@@ -791,6 +802,8 @@ impl Asks {
             note: String::new(),
             thread_notes: HashMap::new(),
             set_up: Default::default(),
+            style: AnswerStyle::Auto,
+            unguided: HashSet::new(),
             skill_folder: None,
             discarded: Vec::new(),
             actions: Default::default(),

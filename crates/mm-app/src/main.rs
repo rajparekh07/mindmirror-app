@@ -52,6 +52,7 @@
 mod agent_picker;
 mod agent_ui;
 mod agent_window;
+mod answer_style;
 mod ask;
 mod asking;
 mod board;
@@ -421,9 +422,11 @@ impl State {
         changed |= self.pick_up_from_icloud(now, tx);
         changed |= self.poll_copies();
         changed |= self.poll_folders(now);
+        let style = self.answer_style();
         if let Some(t) = self.warm_resume(now) {
             tx.wake_after(t.saturating_duration_since(now));
         }
+        changed |= self.answer_style() != style;
         if let Disk::Open(lib) = &self.disk
             && let Some(due) = lib.next_due()
         {

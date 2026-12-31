@@ -103,6 +103,10 @@ Tab runs it.
   Adding lines isn't a rewrite. An agent that writes the note's file with tools of its own goes by
   its access, as always.
 - For text you've selected, right-click and pick **Commands**.
+- `/text`, `/rich` and `/auto` choose how the agent answers: in text only, with cards, tables and
+  charts, or as it sees fit. `/text why is the sky blue` asks too. The small icon beside the line
+  you're asking from does the same, and each note remembers its last choice. Other built-in
+  commands make what they say, whatever you chose.
 - `/custom` makes a command of your own, and changes or deletes one. `{input}` in its prompt is
   where the words after the command go.
 

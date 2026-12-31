@@ -34,6 +34,7 @@
 //! | `ui`          | `removed`, `changes`: which cards and parts the agent changed, no values |
 //! | `card_action` | `surface`, `action`: a press on a card, never what was typed in it |
 //! | `continue`    | the press's turn started; the `text` after it belongs to the same answer |
+//! | `answer_style` | `answers` (`auto`, `text`, `rich`): how the note's asks are answered from then on, for no ask in particular ([`crate::answer_style`]) |
 //!
 //! The note's last `session` is loaded again on the first new ask after the note is opened (see
 //! [`last_session`]); where the agent can't load it, [`summary`] goes instead.

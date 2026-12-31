@@ -14,8 +14,8 @@ use crate::shell::Chrome;
 use crate::state::{Disk, State, asks_of, editor_of, ui_of};
 use crate::{ACTIONS, FIND_ACTS, HISTORY_ACTS, TOOLS};
 use crate::{
-    agent_ui, agent_window, ask, board, card_preview, commands, editor, find, folders, guide,
-    history, logos, mention, settings, share, shell, toolbar, trash_view, updates,
+    agent_ui, agent_window, answer_style, ask, board, card_preview, commands, editor, find,
+    folders, guide, history, logos, mention, settings, share, shell, toolbar, trash_view, updates,
 };
 
 /// Page width and side padding, as `view` lays the page out.
@@ -197,6 +197,9 @@ pub(super) fn note(s: &State, look: &Look, text_w: f32) -> (El, Vec<El>) {
                 .key(format!("kept-error-{}", range.start)),
         };
         field = field.line_widget_auto(range.end, col().w_full().py(6.0).child(el));
+    }
+    if let Some((at, icon)) = answer_style::beside_line(s, look) {
+        field = field.line_widget_auto(at, icon);
     }
     (field, margin)
 }

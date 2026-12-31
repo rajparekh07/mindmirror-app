@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use rune::Tx;
 
+use crate::answer_style::AnswerStyle;
 use crate::ask::Asks;
 use crate::history::sync::at_once;
 use crate::history::view::HistoryView;
@@ -23,6 +24,8 @@ pub(crate) struct AskAt<'a> {
     /// The agent that asks, whatever agents the line mentions.
     pub(crate) prefer: Option<&'a str>,
     pub(crate) cards: Cards,
+    /// How to answer it; without it, as the note's asks are ([`State::answer_style`]).
+    pub(crate) style: Option<AnswerStyle>,
 }
 
 impl<'a> AskAt<'a> {
@@ -33,6 +36,15 @@ impl<'a> AskAt<'a> {
             request: Some(request.into()),
             prefer,
             cards: Cards::OnLine,
+            style: None,
+        }
+    }
+
+    /// The same, answered in `style`.
+    pub(crate) fn styled(self, style: AnswerStyle) -> Self {
+        AskAt {
+            style: Some(style),
+            ..self
         }
     }
 }
@@ -104,6 +116,7 @@ impl State {
             request,
             prefer,
             cards,
+            style,
         } = with;
         let cards = match cards {
             Cards::OnLine => {
@@ -122,6 +135,7 @@ impl State {
         let first = self.history.wants_summary(open);
         let earlier = if first {
             let events = self.history_events(open).0;
+            self.recall_answer_style(&events);
             Some(ask::Earlier {
                 summary: history::summary(&history::entries(&events)),
                 session: history::last_session(&events, &self.asks.agent_id),
@@ -132,6 +146,7 @@ impl State {
         let mut mentions = Asks::mentions_on(&self.notes.open().editor, at);
         mentions.extend(request.iter().flat_map(|r| r.mentions).cloned());
         let found = look_up(self, &mentions);
+        self.asks.style = style.unwrap_or_else(|| self.answer_style());
         let ed = &mut self.notes.open_mut().editor;
         let asked = self.asks.ask_from(
             ed,
@@ -345,6 +360,7 @@ impl State {
         }
         self.open_since = Some((open, since, true));
         let events = self.history_events(open).0;
+        self.recall_answer_style(&events);
         let session = history::last_session(&events, &self.asks.agent_id)?;
         let summary = history::summary(&history::entries(&events));
         self.asks.warm_resume(&open.key(), session, summary);

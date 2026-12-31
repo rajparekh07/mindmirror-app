@@ -1033,6 +1033,7 @@ fn the_texts_menu_runs_commands_on_the_selection() {
             "Plan ▸",
             "Write ▸",
             "Think ▸",
+            "How it answers ▸",
             "-",
             "New Command…"
         ]

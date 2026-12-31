@@ -894,12 +894,9 @@ mod end_to_end {
             )
     }
 
-    #[test]
-    fn an_agent_shows_a_card_through_mindmirror_mcp_and_hears_the_press() {
-        let dir = socket_dir("e2e");
-        let notes = tempfile::tempdir().unwrap();
-        let fake = Arc::new(Fake::default());
-        let (f, folder) = (fake.clone(), notes.path().to_path_buf());
+    /// Asks that go to [`fake`], with mindmirror's MCP server listening in `dir`.
+    fn bridged(state: &Arc<Fake>, notes: &std::path::Path, dir: &std::path::Path) -> Asks {
+        let (f, folder) = (state.clone(), notes.to_path_buf());
         let mut asks = Asks::new(Box::new(move |out| {
             let (f, folder) = (f.clone(), folder.clone());
             let connect: Connector = Arc::new(move || {
@@ -911,17 +908,47 @@ mod end_to_end {
             Box::new(AcpLink::start(connect, "Agent".into(), out).unwrap())
         }));
         asks.mcp = Some(Mcp::bind(dir.join("run/app.sock"), mm_app_bin()).unwrap());
+        asks
+    }
+
+    fn until(rt: &mut Runtime<State>, what: &str, ok: &dyn Fn(&State) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !ok(&rt.state) {
+            assert!(Instant::now() < deadline, "never: {what}");
+            polled_frames(rt);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn a_card_for_an_ask_in_text_only_is_refused_and_the_agent_told_to_write() {
+        let dir = socket_dir("text-only");
+        let notes = tempfile::tempdir().unwrap();
+        let fake = Arc::new(Fake::default());
+        let mut asks = bridged(&fake, notes.path(), &dir);
+        asks.style = crate::answer_style::AnswerStyle::Text;
+        let mut rt = app("Pack for Lisbon?", asks);
+        let id = ask(&mut rt);
+        until(&mut rt, "the answer", &|s| {
+            s.asks.answers[&id].status == crate::ask::Status::Done
+        });
+        let a = &rt.state.asks.answers[&id];
+        assert!(!a.has_ui && !has(&rt, "ui/packing"), "no card");
+        assert!(a.body.contains("tool failed"), "{}", a.body);
+        assert!(a.body.contains(crate::answer_style::REFUSED), "{}", a.body);
+        drop(rt);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_agent_shows_a_card_through_mindmirror_mcp_and_hears_the_press() {
+        let dir = socket_dir("e2e");
+        let notes = tempfile::tempdir().unwrap();
+        let fake = Arc::new(Fake::default());
+        let asks = bridged(&fake, notes.path(), &dir);
         let mut rt = app("Pack for Lisbon?", asks);
         let id = ask(&mut rt);
 
-        let until = |rt: &mut Runtime<State>, what: &str, ok: &dyn Fn(&State) -> bool| {
-            let deadline = Instant::now() + Duration::from_secs(30);
-            while !ok(&rt.state) {
-                assert!(Instant::now() < deadline, "never: {what}");
-                polled_frames(rt);
-                std::thread::sleep(Duration::from_millis(10));
-            }
-        };
         until(&mut rt, "the card and the answer", &|s| {
             s.asks.answers[&id].status == crate::ask::Status::Done
         });

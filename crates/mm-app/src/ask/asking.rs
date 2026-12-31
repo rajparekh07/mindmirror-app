@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use mm_acp::PromptBlock;
+use mm_mcp::tools::UI_GUIDE;
 
 use super::agents::short_name;
 use super::launch::ready_folder;
@@ -12,6 +13,7 @@ use super::{
     Answer, AskEvent, Asks, CardAsk, Earlier, LINE_LEAD, Lookup, MARK, NoLookup, PREFIX, Request,
     ThreadId, ToAgent, permissions, prompt_with, without_cards,
 };
+use crate::answer_style::AnswerStyle;
 use crate::editor::{Editor, floor_char, line_range};
 
 /// Installs the mindmirror-ui skill in the notes folder `folder` ([`mm_mcp::skill::install`]),
@@ -260,6 +262,15 @@ impl Asks {
         let at = prompt.len().saturating_sub(1);
         prompt.splice(at..at, extra);
 
+        // How to answer goes last of all, right before the question. A card to change is its own
+        // answer.
+        let style = if cards.iter().any(|c| c.only) {
+            AnswerStyle::Auto
+        } else {
+            self.style
+        };
+        self.say_style(thread, style, &mut prompt);
+
         let id = format!("{PREFIX}{}", self.next_answer);
         self.next_answer += 1;
         let at = match &existing {
@@ -277,6 +288,7 @@ impl Asks {
 
         let mut answer = Answer::new(thread, prompt.clone());
         answer.notes = missing;
+        answer.text_only = style == AnswerStyle::Text;
         for c in cards {
             answer.lend(c);
         }
@@ -289,6 +301,30 @@ impl Asks {
         });
         self.dispatch(&id);
         true
+    }
+
+    /// Puts `style` into `prompt`, a turn of `thread`, right before the question. An ask for text
+    /// only leaves the guide to mindmirror's components out; the thread's first ask that may use
+    /// them brings it along then.
+    pub(super) fn say_style(
+        &mut self,
+        thread: ThreadId,
+        style: AnswerStyle,
+        prompt: &mut Vec<PromptBlock>,
+    ) {
+        let guide = |b: &PromptBlock| matches!(b, PromptBlock::Text(t) if t == UI_GUIDE);
+        let guided = prompt.iter().any(guide);
+        if style == AnswerStyle::Text {
+            if guided {
+                prompt.retain(|b| !guide(b));
+                self.unguided.insert(thread);
+            }
+        } else if self.unguided.remove(&thread) && !guided {
+            prompt.insert(0, PromptBlock::Text(UI_GUIDE.into()));
+        }
+        if let Some(s) = style.prompt() {
+            prompt.insert(prompt.len().saturating_sub(1), PromptBlock::Text(s.into()));
+        }
     }
 
     /// A turn of `thread`, other than `except`'s, is with the agent now.
