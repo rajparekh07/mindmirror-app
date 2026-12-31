@@ -5,12 +5,14 @@ use std::cell::RefCell;
 use rune::color::oklch;
 use rune::tok;
 use rune::{
-    Block, Color, El, InlineImage, Pixels, RichStyle, Span, TextEdit, TextStyle, text_input,
+    Block, Color, El, InlineImage, Pixels, RichStyle, Span, TextEdit, TextHighlight, TextStyle,
+    text_input,
 };
 
 use super::Editor;
 use super::attach::{Attach, attach_clipboard, attach_paths};
 use super::attachments::{self, Shown};
+use super::copy_image;
 use super::markdown::task_state;
 
 /// Body text: 15 pt on a 22 pt line, as Notes' default size on macOS reads.
@@ -25,6 +27,9 @@ const BOX: f32 = 16.0;
 const GAP: f32 = 7.0;
 /// Pixels per point in the checkbox images (sharp at 2x and 3x), doubled when zoomed past 1.5.
 const RES: f32 = 3.0;
+
+/// How wide the outline of a selected picture is.
+const RING: f32 = 3.0;
 
 /// The page's colours for one appearance.
 #[derive(Clone, Copy, Debug)]
@@ -127,6 +132,7 @@ pub fn page<S: 'static>(
         .code_padding(look.z(10.0), look.z(6.0))
         .code_spacing(look.z(4.0))
         .spans(merge_spans(heading_spans(&ed.doc, look.zoom), extra))
+        .text_highlights(picture_ring(ed, dark))
         .pill_inline_image(move |id| {
             task_state(id)
                 .map(|done| checkbox(dark, done, zoom))
@@ -140,17 +146,32 @@ pub fn page<S: 'static>(
             }
         })
         .on_edit(move |s: &mut S| &mut access(s).doc)
-        .on_pill_press(move |s: &mut S, id, _, tx| {
+        .on_pill_press(move |s: &mut S, id, at, tx| {
             if task_state(id).is_some() {
                 return access(s).toggle_task(id);
+            }
+            if copy_image::picture(id).is_some() {
+                return press_picture(s, access, id, at, tx);
             }
             let a = attach(s);
             let folder = a.files.folder();
             attachments::press(folder.as_deref(), id, a.att, tx)
         })
+        .on_pill_secondary(move |s: &mut S, id, _, _| {
+            // The menu that opens is the note's, with Copy Image in it (see `copy_image`).
+            if let Some(id) = copy_image::picture(id) {
+                let a = attach(s);
+                a.ed.select_picture(id, None);
+                a.att.menu_picture = Some(id.to_owned());
+            }
+            false
+        })
+        .on_input_copy(move |s: &mut S, _, _| copy_image::copy_selection(&mut attach(s)))
         .on_input_paste(move |s: &mut S, content, _| {
             let mut a = attach(s);
-            match attach_clipboard(a.ed, a.files.as_mut(), content) {
+            let done = copy_image::paste(&mut a, content)
+                .or_else(|| attach_clipboard(a.ed, a.files.as_mut(), content));
+            match done {
                 Some(done) => {
                     a.att.notice = notice(done.problems);
                     true
@@ -177,6 +198,44 @@ pub fn page<S: 'static>(
     let field =
         super::table_view::add_tables(field, &ed.doc, Some(&ed.cell), look, Some(access), "");
     field.conceal(super::table_view::marks(&ed.doc))
+}
+
+/// The yellow outline of the selected picture, as in Notes: the text's own selection colour is
+/// painted behind the picture, where it can't be seen.
+fn picture_ring(ed: &Editor, dark: bool) -> Option<TextHighlight> {
+    let (range, _) = ed.selected_picture().filter(|_| ed.doc.focused)?;
+    let yellow = oklch(if dark { 0.83 } else { 0.8 }, 0.165, 88.0);
+    Some(
+        TextHighlight::new(range, Color::TRANSPARENT)
+            .ring(yellow, RING)
+            .pad(RING)
+            .vpad(RING)
+            .radius(RING),
+    )
+}
+
+/// A click on picture `id` selects it, so ⌘C copies it.
+fn press_picture<S: 'static>(
+    s: &mut S,
+    access: fn(&mut S) -> &mut Editor,
+    id: &str,
+    at: rune::PointerPress,
+    tx: &mut rune::Tx,
+) -> bool {
+    let ed = access(s);
+    if !ed.select_picture(id, None) {
+        return false;
+    }
+    ed.doc.focused = true;
+    tx.focus("note", false);
+    // Shown more than once, it's the one under the pointer.
+    if ed.doc.pills().filter(|(_, pill)| *pill == id).count() > 1 {
+        let id = id.to_owned();
+        tx.text_offset_at("note", at.x, at.y, move |s: &mut S, offset, _| {
+            access(s).select_picture(&id, offset);
+        });
+    }
+    true
 }
 
 /// Attaches `paths` at the caret, as a drop with no point does: the toolbar's Attach.
