@@ -35,3 +35,32 @@ unsafe_code = "forbid"
 # optimized even in debug builds: tests and debug runs then time scripts the way releases do.
 [profile.dev.package.rquickjs-sys]
 opt-level = 3
+
+# The Rune crates that lay out, draw and save every test's window and every snapshot. Built without
+# optimization they took most of the time the checks take. Debug assertions and overflow checks stay
+# on. Optimizing all of Rune saves little more and takes much longer to build. Level 2, not 1: Rune
+# found that rustc 1.99.1 can get code wrong at level 1 on Apple silicon (its Cargo.toml says where).
+[profile.dev.package.rune-core]
+opt-level = 2
+[profile.dev.package.rune-codecs]
+opt-level = 2
+[profile.dev.package.rune-cpu-boot]
+opt-level = 2
+[profile.dev.package.rune-deflate]
+opt-level = 2
+[profile.dev.package.rune-el]
+opt-level = 2
+[profile.dev.package.rune-layout]
+opt-level = 2
+[profile.dev.package.rune-paint]
+opt-level = 2
+[profile.dev.package.rune-render-core]
+opt-level = 2
+[profile.dev.package.rune-runtime]
+opt-level = 2
+[profile.dev.package.rune-runtime-paint]
+opt-level = 2
+[profile.dev.package.rune-text]
+opt-level = 2
+[profile.dev.package.rune-text-raster]
+opt-level = 2
