@@ -106,6 +106,11 @@ impl Asks {
         };
         let at = floor_char(&ed.doc.text, at);
         let line = line_range(&ed.doc.text, at);
+        // With a request of its own, the line is only what it's about.
+        let prompt_line = match &request {
+            Some(_) => None,
+            None => Self::prompt_line(ed, &line),
+        };
         let line_text = Self::question(ed, &line);
         let (question, line_context) = match request {
             Some(r) => (r, (!line_text.is_empty()).then_some(line_text)),
@@ -277,6 +282,7 @@ impl Asks {
 
         let mut answer = Answer::new(thread, prompt.clone());
         answer.notes = missing;
+        answer.prompt_line = prompt_line;
         for c in cards {
             answer.lend(c);
         }

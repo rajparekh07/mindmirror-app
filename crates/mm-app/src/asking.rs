@@ -380,7 +380,10 @@ impl State {
                 continue;
             };
             match proposal::apply(&mut note.editor, &d.edits, &d.ask) {
-                Ok(()) => changed = true,
+                Ok(()) => {
+                    self.asks.mark_note_edited(&d.ask);
+                    changed = true;
+                }
                 Err(why) => self.asks.edit_failed(&d.ask, &why),
             }
         }
@@ -528,6 +531,11 @@ pub(super) fn auto_keep(s: &mut State) -> bool {
         let ed = &note.editor.doc;
         let (anchor, focus, before) = (ed.anchor, ed.focus, ed.text.len());
         let bodies = note.ui.keep_bodies(&id);
+        // The answer takes the place of its prompt, where it has one.
+        let from = s
+            .asks
+            .prompt_range(&id, &note.editor)
+            .map_or(r.start, |p| p.start);
         if !s.asks.keep_with(&id, &mut note.editor, &bodies) {
             continue;
         }
@@ -539,7 +547,7 @@ pub(super) fn auto_keep(s: &mut State) -> bool {
         let at_end = doc.focus;
         let moved = |p: usize| {
             if p < r.end {
-                p.min(r.start)
+                p.min(from)
             } else if p == r.end && anchor == focus {
                 at_end
             } else {

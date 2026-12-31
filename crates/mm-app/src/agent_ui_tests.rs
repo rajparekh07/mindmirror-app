@@ -349,10 +349,7 @@ fn text_around_a_card_is_hidden_and_two_messages_never_run_together() {
     rt.click("answer:1/keep");
     polled_frames(&mut rt);
     let saved = md(&rt);
-    assert!(
-        saved.starts_with("make a card here for today's expense\n```a2ui\n"),
-        "{saved}"
-    );
+    assert!(saved.starts_with("```a2ui\n"), "{saved}");
     assert!(!saved.contains("expense card to this note"), "{saved}");
 }
 
@@ -377,8 +374,8 @@ fn keep_writes_the_card_into_the_note_and_undo_brings_the_live_card_back() {
 
     let saved = md(&rt);
     assert!(
-        saved.starts_with("Pack for Lisbon?\n```a2ui\n"),
-        "the card, without the agent's words about it: {saved}"
+        saved.starts_with("```a2ui\n"),
+        "the card, in place of the prompt and without the agent's words about it: {saved}"
     );
     assert!(
         saved.contains("\"socks\": true"),

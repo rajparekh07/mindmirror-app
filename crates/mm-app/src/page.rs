@@ -120,6 +120,12 @@ pub(super) fn note(s: &State, look: &Look, text_w: f32) -> (El, Vec<El>) {
                 chips.pill_style(id, secondary)
             }
         })
+        // An answered prompt is out of sight: its answer stands in its place.
+        .conceal(
+            editor::table_view::marks(&ed.doc)
+                .into_iter()
+                .chain(s.asks.hidden_prompts(ed)),
+        )
         // The text's own menu, with "Ask {agent}…" first: it opens the agent window.
         .field_menu(agent_window::note_menu, agent_window::pick_note_menu);
     if s.find.open {

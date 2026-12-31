@@ -305,7 +305,7 @@ fn keep_writes_the_answer_as_note_text_and_undo_brings_the_block_back() {
     settle(&mut rt);
     assert_eq!(
         md(&rt),
-        "# Trip\n- [ ] book flights\nWhat should I pack?\nPack **layers**.\n\n- Shoes\n- Umbrella\n- [ ] Charger\nAfter\n"
+        "# Trip\n- [ ] book flights\nPack **layers**.\n\n- Shoes\n- Umbrella\n- [ ] Charger\nAfter\n"
     );
     assert!(rt.find("answer:1/block").is_none(), "the block is gone");
     assert!(
@@ -336,7 +336,7 @@ fn keep_writes_the_answer_as_note_text_and_undo_brings_the_block_back() {
 }
 
 #[test]
-fn keep_under_a_heading_or_list_line_starts_a_plain_paragraph() {
+fn keep_in_place_of_a_heading_is_a_plain_paragraph() {
     let (mut rt, _) = app("## Ideas for the weekend");
     caret_after(&mut rt, "weekend");
     cmd_return(&mut rt);
@@ -344,7 +344,7 @@ fn keep_under_a_heading_or_list_line_starts_a_plain_paragraph() {
     done(&mut rt, "answer:1");
     rt.click("answer:1/keep");
     settle(&mut rt);
-    assert_eq!(md(&rt), "## Ideas for the weekend\nGo to Porto.\n");
+    assert_eq!(md(&rt), "Go to Porto.\n");
 }
 
 #[test]
@@ -846,6 +846,8 @@ fn the_saved_note_never_holds_an_answer_anchor() {
 
 #[path = "bridge_tests.rs"]
 mod bridge;
+#[path = "prompt_tests.rs"]
+mod prompt;
 
 #[path = "permission_tests.rs"]
 mod permission;

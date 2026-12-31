@@ -6,7 +6,7 @@ use std::ops::Range;
 use mm_acp::PromptBlock;
 
 use super::agents::short_name;
-use super::{AskId, Asks, Lookup, Mention, ThreadId, UNKNOWN_AGENT, is_answer};
+use super::{Answer, AskId, Asks, Lookup, Mention, ThreadId, UNKNOWN_AGENT, is_answer};
 use crate::editor::markdown::task_state;
 use crate::editor::{Editor, line_range};
 
@@ -194,6 +194,53 @@ impl Asks {
         s.push_str(&ed.doc.text[at..r.end]);
         let s = s.trim().to_owned();
         (!s.is_empty()).then_some(s)
+    }
+
+    /// `line`'s text as a prompt an answer can take the place of ([`Answer::prompt_line`]): the
+    /// part before the answer anchored on it, if any. `None` where the line is more than what was
+    /// asked: code, a to-do, a line with a card, an image, a file or a table on it, or any line
+    /// while text is selected, as that is the note's own text.
+    pub(super) fn prompt_line(ed: &Editor, line: &Range<usize>) -> Option<String> {
+        let doc = &ed.doc;
+        let block = doc
+            .paragraphs()
+            .iter()
+            .find(|p| p.range.start == line.start)
+            .map(|p| p.block);
+        if doc.anchor != doc.focus || block == Some(rune::Block::Code) {
+            return None;
+        }
+        let mut end = line.end;
+        for (r, id) in doc.pills() {
+            if r.start < line.start || r.end > line.end {
+                continue;
+            }
+            if is_answer(id) {
+                end = end.min(r.start);
+            } else if crate::mention::parse_id(id).is_none() {
+                return None;
+            }
+        }
+        Some(doc.text[line.start..end].to_owned())
+    }
+
+    /// Where the prompt that answer `id` takes the place of is in the note: from its line's start
+    /// to the answer's mark. `None` when the line isn't one to replace, or the user changed it
+    /// since asking.
+    pub fn prompt_range(&self, id: &str, ed: &Editor) -> Option<Range<usize>> {
+        let asked = self.answers.get(id)?.prompt_line.as_deref()?;
+        let (r, _) = ed.doc.pills().find(|(_, p)| *p == id)?;
+        let start = line_range(&ed.doc.text, r.start).start;
+        (ed.doc.text[start..r.start] == *asked).then_some(start..r.start)
+    }
+
+    /// The prompts out of sight: those whose answer is there in their place.
+    pub fn hidden_prompts(&self, ed: &Editor) -> Vec<Range<usize>> {
+        self.anchors(ed)
+            .filter(|(_, id)| self.answers.get(*id).is_some_and(Answer::replaces))
+            .filter_map(|(_, id)| self.prompt_range(id, ed))
+            .filter(|r| r.start < r.end)
+            .collect()
     }
 
     /// Ranges to dim: each answered ask line, up to its anchor.

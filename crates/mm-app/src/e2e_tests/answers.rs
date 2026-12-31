@@ -67,10 +67,7 @@ fn an_answer_streams_from_the_agent_process_and_keep_saves_it() {
     app.click(&format!("{id}/keep"));
     assert!(!app.has(&format!("{id}/block")));
     app.quit();
-    assert_eq!(
-        w.read("Trip.md"),
-        "Trip\n\nWhat should I pack?\nPack **layers**.\n"
-    );
+    assert_eq!(w.read("Trip.md"), "Trip\n\nPack **layers**.\n");
 }
 
 #[test]
@@ -168,11 +165,11 @@ fn always_keep_from_the_check_menu_puts_later_answers_in_the_file_unasked() {
         !app.has(&format!("{second}/block")),
         "no block left to press"
     );
-    assert!(app.md().contains("Which shoes?\nTrainers."), "{}", app.md());
+    assert!(app.md().contains("\nTrainers.\n"), "{}", app.md());
     app.quit();
     assert_eq!(
         w.read("Trip.md"),
-        "Trip\n\nWhat to pack?\nLayers.\n\nWhich shoes?\nTrainers.\n\nAnd rain?\n"
+        "Trip\n\nLayers.\n\nTrainers.\n\nAnd rain?\n"
     );
 
     // The choice outlives the run: the next launch keeps answers too.
@@ -182,7 +179,7 @@ fn always_keep_from_the_check_menu_puts_later_answers_in_the_file_unasked() {
     app.idle(Duration::from_millis(100));
     assert!(!app.has(&format!("{third}/block")));
     app.quit();
-    assert!(w.read("Trip.md").ends_with("And rain?\nAn umbrella.\n"));
+    assert!(w.read("Trip.md").ends_with("Trainers.\n\nAn umbrella.\n"));
 }
 
 #[test]
@@ -213,7 +210,7 @@ fn an_always_kept_answer_that_ends_with_another_note_open_goes_in_its_own_file()
     app.quit();
     assert_eq!(
         w.read("Trip.md"),
-        "Trip\n\nWhat to pack?\nPack light.\n",
+        "Trip\n\nPack light.\n",
         "never opened again, and still kept"
     );
     assert_eq!(w.read("Other.md"), "Other\n");
