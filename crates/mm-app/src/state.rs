@@ -138,6 +138,9 @@ pub(crate) struct State {
     /// The note takes the keys on the next frame: the app just started, or the setup guide was
     /// just written.
     pub(super) focus_note: bool,
+    /// A drag from the page under the text is selecting from this byte of the note (see
+    /// [`crate::page_press`]).
+    pub(super) page_drag: Option<usize>,
     /// A newer version of the app (see [`crate::updates`]).
     pub(super) updates: updates::Updates,
 }
@@ -223,6 +226,7 @@ impl Default for State {
             folders: folders::Folders::default(),
             first_launch: false,
             focus_note: false,
+            page_drag: None,
             updates: updates::Updates::default(),
         }
     }
