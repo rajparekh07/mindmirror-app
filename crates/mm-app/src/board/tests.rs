@@ -18,6 +18,7 @@ fn md(lines: &[Line]) -> String {
     let ed = Editor {
         doc: doc_of(lines).into_edit(),
         cell: Default::default(),
+        pressed_picture: None,
     };
     ed.to_markdown()
 }

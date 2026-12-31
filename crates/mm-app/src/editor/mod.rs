@@ -78,6 +78,8 @@ pub struct Editor {
     pub doc: TextEdit,
     /// The table cell being edited, if any (see [`table`]).
     pub cell: table::CellEdit,
+    /// The picture the pointer is pressed on (see [`copy_image`]).
+    pub pressed_picture: Option<String>,
 }
 
 impl Default for Editor {
@@ -127,6 +129,7 @@ impl Editor {
         Editor {
             doc,
             cell: table::CellEdit::default(),
+            pressed_picture: None,
         }
     }
 
