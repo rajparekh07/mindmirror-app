@@ -12,13 +12,16 @@ defaults:
 jobs:
   app:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        image: ["ubuntu:20.04", "ubuntu:24.04"]
-        n: [1, 2, 3, 4, 5, 6]
+        what: [as-it-is, layers-off, software-only, drivers-only]
+        n: [1, 2, 3]
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -26,27 +29,4 @@ jobs:
           echo "CPU: $(lscpu | grep 'Model name')"
           gh run download 53019641249 --name files --dir files
           sudo sysctl -w kernel.core_pattern=/tmp/core.%e.%p
-          cat >files/look.sh <<'IN'
-          export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
-          apt-get update -q >/dev/null; apt-get install -y -q --no-install-recommends xvfb openbox gdb >/dev/null 2>&1
-          apt-get install -y -q /files/mindmirror-linux-x86_64.deb >/dev/null 2>&1
-          useradd -m me; ulimit -c unlimited
-          worker() {
-            Xvfb :$1 -screen 0 1280x860x24 >/dev/null 2>&1 &
-            sleep 2; runuser -u me -- env DISPLAY=:$1 openbox >/dev/null 2>&1 &
-            sleep 1; n=0 died=0
-            while [ $SECONDS -lt 400 ]; do
-              rm -rf /tmp/home$1; mkdir /tmp/home$1; chown me /tmp/home$1
-              runuser -u me -- env DISPLAY=:$1 HOME=/tmp/home$1 timeout -k 2 3.5 mindmirror >/tmp/log$1 2>&1; code=$?
-              n=$((n+1)); [ $code = 124 ] || { died=$((died+1)); echo "DIED start $n exit $code after:"; tail -5 /tmp/log$1 | cut -c1-200; }
-            done
-            echo "RESULT: $died of $n died"
-          }
-          SECONDS=0; for w in 11 12 13 14 15 16; do worker $w & done
-          sleep 415; ls -la /tmp/core.* 2>/dev/null
-          for core in $(ls /tmp/core.* 2>/dev/null | head -3); do
-            echo "TRACE $core"
-            gdb -batch -ex bt -ex 'x/6i $pc-12' -ex "info registers" -ex "info sharedlibrary" -ex "thread apply all bt 14" /usr/bin/mindmirror "$core" 2>&1 | grep -vE "^\[New LWP|^warning" | cut -c1-240 | head -260
-          done
-          IN
-          docker run --rm --cap-add SYS_PTRACE --ulimit core=-1 -v "$PWD/files:/files:ro" ${{ matrix.image }} bash /files/look.sh 2>&1
+          docker run --rm --cap-add SYS_PTRACE --ulimit core=-1 -v "$PWD/files:/files:ro" -v "$PWD/crash:/crash:ro" ubuntu:24.04 bash /crash/look.sh ${{ matrix.what }} 2>&1
