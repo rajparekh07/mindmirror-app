@@ -95,6 +95,14 @@ impl World {
         w
     }
 
+    /// No notes folder yet and a session ahead of the first ask: the window as a new person
+    /// gets it.
+    pub(super) fn brand_new(&mut self) {
+        fs::remove_dir(self.notes()).expect("an empty notes folder");
+        self.first_launch = true;
+        self.warm = true;
+    }
+
     pub(super) fn path(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
     }
@@ -182,6 +190,13 @@ impl World {
     /// The params of every message the default agent received with `method`.
     pub(super) fn received(&self, method: &str) -> Vec<Value> {
         received(&self.log_of("agent.log"), method)
+    }
+
+    /// The skills the default agent found in its folder at the start of each session.
+    pub(super) fn skills(&self) -> Vec<Value> {
+        let log = self.log_of("agent.log");
+        let found = log.iter().filter_map(|l| l.get("skills"));
+        found.cloned().collect()
     }
 
     /// The text blocks of every prompt the default agent received, each prompt joined.
