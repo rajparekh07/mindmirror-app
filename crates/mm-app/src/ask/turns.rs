@@ -7,6 +7,7 @@ use std::ops::Range;
 use mm_acp::PromptBlock;
 
 use super::line::{mention_blocks, tidy_request};
+use super::mark::Mark;
 use super::{
     Action, Answer, AskEvent, AskId, Asks, CardAsk, Lookup, MARK, Mention, PREFIX, Status,
     ThreadId, ToAgent, prompt, without_cards,
@@ -499,6 +500,7 @@ impl Asks {
         };
         self.stop(id);
         self.cancel_sign_in(id);
+        let r = self.mark_and_line(id, ed, r);
         let back: Vec<(Range<usize>, String)> = self
             .answers
             .get(id)
@@ -561,7 +563,7 @@ impl Asks {
                 && Self::question(ed, &line) == question
                 && self.anchor_on_line(ed, line.start).is_none()
             {
-                found = Some(line.end);
+                found = Some(Mark::of(&ed.doc, &line));
             }
             if line.end >= text.len() {
                 break;
@@ -580,9 +582,8 @@ impl Asks {
         };
         ed.doc.break_history_group();
         ed.doc.undo_group(|d| match found {
-            Some(at) => {
-                d.set_selection(at, at);
-                d.insert_pill(id.clone(), MARK);
+            Some(mark) => {
+                mark.put(d, &id);
             }
             None => {
                 let end = d.text.len();
@@ -606,6 +607,7 @@ impl Asks {
         let mut a = Answer::new(thread, prompt.clone());
         a.push_text(body);
         a.status = Status::Done;
+        a.own_line = matches!(found, Some(Mark::Below(_)));
         self.answers.insert(id.clone(), a);
         let agent = agent.map_or_else(|| self.rule_agent(&id), str::to_owned);
         self.answer_agent.insert(id.clone(), agent);
@@ -645,6 +647,7 @@ impl Asks {
         again.lent = a.lent.clone();
         again.only_card = a.only_card.clone();
         again.edits_first = a.edits_first;
+        again.own_line = a.own_line;
         self.answers.insert(id.to_owned(), again);
         self.answer_agent.insert(id.to_owned(), self.rule_agent(id));
         self.log.record(&AskEvent::Asked {

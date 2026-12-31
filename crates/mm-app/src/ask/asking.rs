@@ -8,6 +8,7 @@ use mm_acp::PromptBlock;
 use super::agents::short_name;
 use super::launch::ready_folder;
 use super::line::{mention_blocks, tidy_request};
+use super::mark::Mark;
 use super::{
     Answer, AskEvent, Asks, CardAsk, Earlier, LINE_LEAD, Lookup, MARK, NoLookup, PREFIX, Request,
     ThreadId, ToAgent, permissions, prompt_with, without_cards,
@@ -262,15 +263,17 @@ impl Asks {
 
         let id = format!("{PREFIX}{}", self.next_answer);
         self.next_answer += 1;
-        let at = match &existing {
-            Some((r, _)) => r.start,
-            None => line.end,
-        };
-        let replace = existing.as_ref().map_or(at..at, |(r, _)| r.clone());
+        let mark = Mark::of(&ed.doc, &line);
+        let mut own_line = existing.is_none() && matches!(mark, Mark::Below(_));
+        let mut at = line.end;
         ed.doc.break_history_group();
-        ed.doc.undo_group(|d| {
-            d.set_selection(replace.start, replace.end);
-            d.insert_pill(id.clone(), MARK);
+        ed.doc.undo_group(|d| match &existing {
+            Some((r, _)) => {
+                at = r.start;
+                d.set_selection(r.start, r.end);
+                d.insert_pill(id.clone(), MARK);
+            }
+            None => at = mark.put(d, &id),
         });
         ed.doc.break_history_group();
         ed.doc.set_caret(at + MARK.len());
@@ -280,6 +283,10 @@ impl Asks {
         for c in cards {
             answer.lend(c);
         }
+        if let Some((_, was)) = &existing {
+            own_line = self.answers.get(was).is_some_and(|a| a.own_line);
+        }
+        answer.own_line = own_line;
         self.answers.insert(id.clone(), answer);
         self.answer_agent.insert(id.clone(), self.rule_agent(&id));
         self.log.record(&AskEvent::Asked {
