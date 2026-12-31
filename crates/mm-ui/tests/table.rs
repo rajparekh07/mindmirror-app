@@ -136,12 +136,22 @@ fn bad_tables_are_refused_with_where_and_why() {
         ErrorCode::ValidationFailed,
         &format!("{AT}/columns/0/align"),
     );
-    let e = err(json!({"columns": [{"key": "a", "title": "A", "width": 3}], "rows": []}));
-    assert_at(
-        &e,
-        ErrorCode::ValidationFailed,
-        &format!("{AT}/columns/0/width"),
-    );
+    for width in [
+        json!(0),
+        json!(-5),
+        json!(101),
+        json!("40%"),
+        json!(null),
+        json!({"@path": "/w"}),
+    ] {
+        let e = err(json!({"columns": [{"key": "a", "title": "A", "width": width}], "rows": []}));
+        assert_at(
+            &e,
+            ErrorCode::ValidationFailed,
+            &format!("{AT}/columns/0/width"),
+        );
+        assert_has(&e, ErrorCode::ValidationFailed, "percent");
+    }
     // Rows.
     let e = err(json!({"columns": [{"key": "a", "title": "A"}], "rows": "| a |"}));
     assert_has(
@@ -197,7 +207,7 @@ struct S {
 }
 
 impl Page for S {
-    const SETTLE_FRAMES: usize = 6;
+    const SETTLE_FRAMES: usize = 40;
 
     fn ui(&self) -> &UiState {
         &self.ui
@@ -423,4 +433,282 @@ fn header_cells_are_column_headers_to_screen_readers() {
     let rt = expenses(json!([{"d": "Dec 21", "w": "Groceries", "a": 42.1}]));
     let t = a11y(&rt);
     assert_eq!(t.matches("\"column-header\"").count(), 3, "{t}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Column widths
+// ---------------------------------------------------------------------------------------------
+
+/// The columns of a table with these widths, `None` for a column without one.
+fn wide(widths: &[Option<f64>]) -> Value {
+    Value::Array(
+        widths
+            .iter()
+            .enumerate()
+            .map(|(i, w)| {
+                let mut c = json!({"key": format!("c{i}"), "title": format!("C{i}")});
+                if let Some(w) = w {
+                    c["width"] = json!(w);
+                }
+                c
+            })
+            .collect(),
+    )
+}
+
+/// Where each cell of row `r` is, left to right.
+fn cells_of<P: 'static>(rt: &Runtime<P>, r: usize) -> Vec<[f32; 4]> {
+    (0..)
+        .map_while(|c| rt.presented(&format!("{GRID}/edges/c{c}")))
+        .map(|(e, _)| {
+            let row = rt.presented(&format!("{GRID}/r{r}")).unwrap().0;
+            [e[0], row[1], e[2], row[3]]
+        })
+        .collect()
+}
+
+/// Each column's share of the table, in percent.
+fn shares(rt: &Runtime<S>) -> Vec<f32> {
+    let cells = cells_of(rt, 0);
+    let total: f32 = cells.iter().map(|c| c[2]).sum();
+    cells.iter().map(|c| c[2] / total * 100.0).collect()
+}
+
+/// The widths the card holds, as the note would keep them.
+fn saved(rt: &Runtime<S>) -> Vec<Option<f64>> {
+    let snap = rt.state.ui.snapshot("t").unwrap();
+    snap.pointer("/createSurface/components/0/columns")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .map(|c| c.get("width").and_then(Value::as_f64))
+        .collect()
+}
+
+fn near(got: &[f32], want: &[f32]) {
+    assert_eq!(got.len(), want.len(), "{got:?}");
+    for (g, w) in got.iter().zip(want) {
+        assert!((g - w).abs() < 0.6, "{got:?}, not {want:?}");
+    }
+}
+
+/// The middle of the edge at the right of column `c`.
+fn edge(rt: &Runtime<S>, c: usize) -> (f32, f32) {
+    let [x, y, w, h] = rt
+        .presented(&format!("{GRID}/edges/c{c}/edge{c}"))
+        .unwrap()
+        .0;
+    (x + w / 2.0, y + h / 2.0)
+}
+
+fn drag(rt: &mut Runtime<S>, c: usize, dx: f32) {
+    let (x, y) = edge(rt, c);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    for step in 1..=4 {
+        rt.pointer_move(x + dx * step as f32 / 4.0, y);
+        settle(rt);
+    }
+    rt.pointer_up(x + dx, y);
+    settle(rt);
+}
+
+#[test]
+fn set_widths_are_shares_of_the_table() {
+    let rt = draw(
+        json!([table(
+            json!({"columns": wide(&[Some(20.0), Some(50.0), Some(30.0)]), "rows": [["a", "b", "c"]]})
+        )]),
+        json!({}),
+    );
+    near(&shares(&rt), &[20.0, 50.0, 30.0]);
+    // Fewer or more than 100 in all: in proportion, still filling the table.
+    for scale in [0.5, 1.9] {
+        let w = [20.0, 50.0, 30.0].map(|w| Some(w * scale));
+        let rt = draw(
+            json!([table(
+                json!({"columns": wide(&w), "rows": [["a", "b", "c"]]})
+            )]),
+            json!({}),
+        );
+        near(&shares(&rt), &[20.0, 50.0, 30.0]);
+    }
+}
+
+#[test]
+fn columns_without_a_width_share_the_rest_and_never_disappear() {
+    let one = draw(
+        json!([table(
+            json!({"columns": wide(&[Some(60.0), None, None]), "rows": [["a", "b", "c"]]})
+        )]),
+        json!({}),
+    );
+    near(&shares(&one), &[60.0, 20.0, 20.0]);
+    let all = draw(
+        json!([table(
+            json!({"columns": wide(&[Some(100.0), None, None]), "rows": [["a", "b", "c"]]})
+        )]),
+        json!({}),
+    );
+    let s = shares(&all);
+    assert!(s[1] > 5.0 && s[2] > 5.0, "{s:?}");
+}
+
+#[test]
+fn columns_fit_whats_in_them_when_no_width_is_set() {
+    let long = "A long description that goes on well past one line of the table, because someone \
+                had a lot to say about what they bought that day and where";
+    let rt = expenses(json!([
+        {"d": "Dec 21", "w": long, "a": "€1,042.10"},
+        {"d": "Dec 23", "w": "Lunch", "a": "€12.50"}
+    ]));
+    let s = cells_of(&rt, 0);
+    // The date and the amount stay on one line: the row without the long text is one line high.
+    let short = rt.presented(&format!("{GRID}/r2")).unwrap().0[3];
+    let tall = rt.presented(&format!("{GRID}/r1")).unwrap().0[3];
+    assert!(short < 40.0, "one line, not {short}");
+    assert!(tall > short, "the description wraps");
+    assert!(s[1][2] > s[0][2] * 3.0 && s[1][2] > s[2][2] * 3.0, "{s:?}");
+}
+
+#[test]
+fn many_columns_or_long_words_stay_inside_the_table() {
+    let row: Vec<Value> = (0..MAX_TABLE_COLUMNS)
+        .map(|i| json!(format!("{i}{}", "unbreakable".repeat(9))))
+        .collect();
+    for widths in [
+        vec![None; MAX_TABLE_COLUMNS],
+        (0..MAX_TABLE_COLUMNS)
+            .map(|i| (i % 2 == 0).then_some(90.0))
+            .collect(),
+    ] {
+        let rt = draw(
+            json!([table(json!({"columns": wide(&widths), "rows": [row]}))]),
+            json!({}),
+        );
+        let frame = rt.presented(GRID).unwrap().0;
+        let cells = cells_of(&rt, 1);
+        let last = cells.last().unwrap();
+        assert!(
+            last[0] + last[2] <= frame[0] + frame[2] + 0.5,
+            "{last:?} in {frame:?}"
+        );
+        assert!(cells.iter().all(|c| c[2] > 20.0), "{cells:?}");
+    }
+}
+
+fn three() -> Runtime<S> {
+    draw(
+        json!([table(
+            json!({"columns": wide(&[Some(25.0), Some(50.0), Some(25.0)]), "rows": [["a", "b", "c"]]})
+        )]),
+        json!({}),
+    )
+}
+
+#[test]
+fn dragging_an_edge_moves_it_and_is_kept_with_the_card() {
+    let mut rt = three();
+    let before = cells_of(&rt, 0);
+    drag(&mut rt, 0, 60.0);
+    let after = cells_of(&rt, 0);
+    assert!((after[0][2] - before[0][2] - 60.0).abs() < 1.5, "{after:?}");
+    assert!((after[1][2] - before[1][2] + 60.0).abs() < 1.5, "{after:?}");
+    assert!(
+        (after[2][2] - before[2][2]).abs() < 1.5,
+        "the third stays put"
+    );
+
+    // Saved, read back and drawn the same.
+    let text = rt.state.ui.snapshot("t").unwrap().to_string();
+    let back = mm_ui::parse_text(&text, &Limits::V1).unwrap();
+    let mut again = UiState::new(Limits::V1);
+    again.apply(&mm_ui::AgentId::new("note"), &back).unwrap();
+    rt.state.ui = again;
+    rt.invalidate();
+    settle(&mut rt);
+    near(
+        &shares(&rt),
+        &after
+            .iter()
+            .map(|c| c[2] / after.iter().map(|c| c[2]).sum::<f32>() * 100.0)
+            .collect::<Vec<_>>(),
+    );
+}
+
+#[test]
+fn a_table_nobody_sized_can_be_dragged_and_keeps_every_column() {
+    let mut rt = expenses(json!([{"d": "Dec 21", "w": "Groceries for the week", "a": 42.1}]));
+    let before = cells_of(&rt, 0);
+    assert_eq!(saved(&rt), [None, None, None]);
+    drag(&mut rt, 1, -40.0);
+    let after = cells_of(&rt, 0);
+    assert!((after[0][2] - before[0][2]).abs() < 1.5, "{after:?}");
+    assert!((after[1][2] - before[1][2] + 40.0).abs() < 1.5, "{after:?}");
+    assert!(saved(&rt).iter().all(Option::is_some));
+}
+
+#[test]
+fn a_drag_is_one_change_and_stops_at_a_readable_width() {
+    let mut rt = three();
+    let rev = rt.state.ui.revision();
+    let (x, y) = edge(&rt, 0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + 30.0, y);
+    settle(&mut rt);
+    rt.pointer_move(x - 4000.0, y);
+    settle(&mut rt);
+    assert_eq!(rt.state.ui.revision(), rev, "nothing to save until it ends");
+    assert_eq!(saved(&rt), [Some(25.0), Some(50.0), Some(25.0)]);
+    rt.pointer_up(x - 4000.0, y);
+    settle(&mut rt);
+    assert_eq!(rt.state.ui.revision(), rev + 1);
+    let w = cells_of(&rt, 0);
+    assert!(w[0][2] > 30.0 && w[0][2] < 40.0, "{w:?}");
+}
+
+#[test]
+fn a_press_on_an_edge_changes_nothing_and_a_double_click_fits_the_content_again() {
+    let mut rt = three();
+    let rev = rt.state.ui.revision();
+    let (x, y) = edge(&rt, 0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.ui.revision(), rev);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert_eq!(saved(&rt), [None, None, None]);
+    near(&shares(&rt), &[33.3, 33.3, 33.3]);
+}
+
+#[test]
+fn an_agent_changes_a_width_and_its_card_going_ends_a_drag() {
+    let mut rt = three();
+    let (x, y) = edge(&rt, 0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + 30.0, y);
+    settle(&mut rt);
+    let p = parse(json!({"version": "1.0", "deleteSurface": {"surfaceId": "t"}}));
+    rt.state.ui.apply(&agent(), &p).unwrap();
+    rt.invalidate();
+    settle(&mut rt);
+    rt.pointer_move(x + 60.0, y);
+    rt.pointer_up(x + 60.0, y);
+    settle(&mut rt);
+    assert!(rt.state.ui.snapshot("t").is_none());
+
+    let mut rt = three();
+    let p = parse(
+        json!({"version": "1.0", "updateComponents": {"surfaceId": "t", "components": [
+        table(json!({"columns": wide(&[Some(10.0), Some(80.0), Some(10.0)]), "rows": [["a", "b", "c"]]}))]}}),
+    );
+    rt.state.ui.edit("t", &p).unwrap();
+    rt.invalidate();
+    settle(&mut rt);
+    near(&shares(&rt), &[10.0, 80.0, 10.0]);
 }

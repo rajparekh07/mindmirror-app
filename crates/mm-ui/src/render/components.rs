@@ -21,6 +21,7 @@ use super::images::resolve_image;
 use super::look::{BODY, CAPTION, Look};
 use super::state::{Draft, InstanceKey, UiEvent, UiState};
 use super::table::{self, GridLook};
+use super::widths::Resize;
 use super::{MAX_DRAWN, MAX_TEMPLATE_ITEMS, edit_lens, icons, key_safe, surface_key};
 use crate::component::{MAX_FACE_DEPTH, MAX_FACE_PARTS};
 use crate::eval::{DateTime, Scope, as_text, lookup, parse_iso, write_iso};
@@ -256,7 +257,19 @@ impl<'a, S: 'static> Ctx<'a, S> {
                     self.look.secondary,
                     self.look.zoom,
                 );
-                table::table(t, scope, "grid", &grid, &self.cells)?
+                let key = self.ikey(&inst);
+                let resize = Resize {
+                    ui: self.ui,
+                    lens: self.lens,
+                    key,
+                    grid: format!("{}/{}", self.el_key(&inst), table::GRID),
+                };
+                // How wide the table is; until it's drawn, about as wide as its card.
+                let width = resize
+                    .drawn_width()
+                    .or(self.look.width)
+                    .unwrap_or(NARROW_CARD_W);
+                table::table(t, scope, &grid, width / grid.zoom, &self.cells, &resize)?
             }
         };
         let mut el = el.key(self.el_key(&inst));

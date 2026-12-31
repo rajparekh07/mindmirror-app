@@ -2,7 +2,8 @@
 //! field of its own and a small bar of table actions under it.
 
 use mm_ui::CellAlign;
-use mm_ui::render::table::{GridLook, column_weights, grid, grid_cell};
+use mm_ui::render::table::{GridLook, grid, grid_cell};
+use mm_ui::render::widths::column_sizes;
 use rune::{El, RichStyle, Span, TextEdit, col, rich, row, text, text_input};
 
 use super::markdown::parse_inline;
@@ -13,6 +14,9 @@ use crate::ask::block;
 
 /// How a header cell's text is drawn: the body's size, semi-bold.
 const HEADER_WEIGHT: f32 = 600.0;
+
+/// About how wide the note's text is, in points at actual size.
+const NOTE_W: f32 = 600.0;
 
 /// The key of the grid under the table whose pill starts at `at`.
 pub fn grid_key(at: usize) -> String {
@@ -113,7 +117,7 @@ fn cell_text(md: &str, look: &Look, header: bool) -> El {
     rich(plain, spans)
         .font(look.font(BODY))
         .color(look.text)
-        .wrap()
+        .wrap_anywhere()
         .shrink()
         .min_h(look.z(BODY.line_height))
 }
@@ -133,8 +137,9 @@ fn table_view<S: 'static>(
         .filter(|c| c.table == at && access.is_some());
     let aligns = column_aligns(t);
     let shown = t.rows.len().min(MAX_DRAWN_ROWS);
-    let weights = column_weights(
-        cols,
+    let sizes = column_sizes(
+        // Markdown has no place for a width, so these columns always fit what's in them.
+        &vec![None; cols],
         std::iter::once(&t.header)
             .chain(t.rows[..shown].iter())
             .flat_map(|r| {
@@ -143,6 +148,7 @@ fn table_view<S: 'static>(
                     .enumerate()
                     .map(|(c, s)| (c, s.as_str()))
             }),
+        NOTE_W,
     );
     let cell = |row: usize, c: usize, md: &str| -> El {
         let header = row == 0;
@@ -162,7 +168,7 @@ fn table_view<S: 'static>(
                     None => el,
                 }
             };
-        grid_cell(content, weights[c], aligns[c], &g)
+        grid_cell(content, sizes[c], aligns[c], &g)
     };
     let header: Vec<El> = t
         .header
