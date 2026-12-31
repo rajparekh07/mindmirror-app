@@ -74,7 +74,7 @@ in jobs side by side. **All checks** is green only when every one of them passed
 full run: fmt, the app icon, the build, every test, the examples, `rune check` and the headless
 snapshots.
 
-- A PR that changes only guides, licences, issue forms or packaging scripts runs no Rust.
+- A PR that changes only guides, issue forms or packaging scripts runs no Rust.
   Everything else, a file the workflow doesn't know included, runs all of it.
 - Every push to `main` runs everything. A release is made from a commit where that run is green
   (see [RELEASING.md](RELEASING.md)).
