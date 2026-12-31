@@ -1405,6 +1405,7 @@ fn the_panel_keeps_its_size() {
         w,
         h,
         leading: 0.0,
+        trailing: 0.0,
         contrast: false,
     };
     assert_eq!(panel_rect(room(1200.0, 900.0)), [260.0, 90.0, 680.0, 720.0]);

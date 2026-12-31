@@ -111,7 +111,8 @@ pub(super) fn needs_sign_in(s: &mut State) -> String {
         ask: id.clone(),
         error: AskError::SignIn(crate::ask::SignIn {
             why: "Authentication required".into(),
-            hint: mm_settings::preset(CODEX_ID).map(|p| p.sign_in.to_owned()),
+            hint: mm_settings::preset(CODEX_ID)
+                .map(|p| crate::desktop::words(p.sign_in).into_owned()),
             methods: vec![
                 crate::ask::SignInOption {
                     id: "chatgpt".into(),
@@ -302,7 +303,8 @@ pub(super) fn sign_in_hint(s: &mut State) {
         ask: id,
         error: AskError::SignIn(crate::ask::SignIn {
             why: "Authentication required".into(),
-            hint: Some("Run claude in Terminal once, then try again.".into()),
+            hint: mm_settings::preset(mm_settings::CLAUDE_CODE_ID)
+                .map(|p| crate::desktop::words(p.sign_in).into_owned()),
             methods: Vec::new(),
         }),
     });

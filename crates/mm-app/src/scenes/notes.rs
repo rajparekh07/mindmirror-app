@@ -23,7 +23,7 @@ Settle up on the 31st.\n";
 
 /// The setup guide as it opens on a new install.
 pub(super) fn guide(s: &mut State) {
-    note(s, crate::guide::TEXT);
+    note(s, &crate::guide::text());
     s.notes.open_mut().edited = Some(crate::dates::Clock::scene().wall());
     crate::guide::ready(&mut s.notes);
 }

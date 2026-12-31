@@ -10,8 +10,8 @@
 //!   follow-up ([`crate::ask::Asks::follow_up`]), and the reply streams into the same block, so
 //!   "make the bars blue" changes the card that was clicked. A line that already has an answer
 //!   counts as that answer.
-//! - Right-click on a card in the note or in the preview, or its small pencil button, opens the
-//!   window for that card ([`Target::Card`]): the agent is sent the card as it is now, and its
+//! - "Ask {agent}…" in the menu of a card in the note or in the preview ([`crate::copy_card`]),
+//!   or the card's small pencil button, opens the window for that card ([`Target::Card`]): the agent is sent the card as it is now, and its
 //!   answer changes that card where it is ([`State::ask_card`]).
 //! - Typing `@` in a note and picking an agent (Return, Tab or a click) takes the typed `@query`
 //!   out again, so the note reads as it did before the `@`, and opens the window just under the
@@ -392,6 +392,7 @@ impl State {
     /// Closes the window without sending, focus back in the note.
     pub(crate) fn close_agent_window(&mut self, tx: &mut Tx) {
         if self.agent_window.take().is_some() {
+            self.asks.release_named_spare();
             self.back_to_note(tx);
         }
     }
@@ -405,6 +406,15 @@ impl State {
     /// Send: asks with what was typed, then closes. Empty text sends nothing and keeps the
     /// window open. True when something was asked.
     pub(crate) fn send_agent_window(&mut self, tx: &mut Tx) -> bool {
+        let asked = self.ask_from_window(tx);
+        if self.agent_window.is_none() {
+            // The ask took the session opened for the window, or went to one it had already.
+            self.asks.release_named_spare();
+        }
+        asked
+    }
+
+    fn ask_from_window(&mut self, tx: &mut Tx) -> bool {
         let Some(w) = &self.agent_window else {
             return false;
         };
@@ -476,12 +486,14 @@ pub fn view(s: &State, look: &Look, system: System) -> Option<El> {
 
     let Some(name) = agent else {
         panel = panel.child(
-            text("No agent is set up. Add one in Settings (⌘,).")
-                .key("agent-window-no-agent")
-                .role("status")
-                .font(NOTE)
-                .color(look.secondary)
-                .wrap(),
+            text(crate::desktop::words(
+                "No agent is set up. Add one in Settings (⌘,).",
+            ))
+            .key("agent-window-no-agent")
+            .role("status")
+            .font(NOTE)
+            .color(look.secondary)
+            .wrap(),
         );
         return Some(place(panel, w));
     };
