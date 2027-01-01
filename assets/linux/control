@@ -11,8 +11,8 @@ Recommends: libxkbcommon-x11-0, libvulkan1, mesa-vulkan-drivers, xdg-desktop-por
 Suggests: nodejs, npm
 Description: Notes, with your agents in them
  A minimal notes editor. You type in a clean page, ask an agent about a line
- with Ctrl+Enter, and the answer lands right under it. Notes are Markdown files
- in a folder of yours.
+ with Ctrl+Enter, and the answer takes its place. Notes are Markdown files in a
+ folder of yours.
  .
  The Linux version is a beta. Please report what doesn't work at
  https://github.com/rajparekhinc/mindmirror-app/issues
