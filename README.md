@@ -6,8 +6,8 @@ connect over ACP (Agent Client Protocol); the UI they build is a subset of A2UI,
 
 Shift+Cmd+Return opens a small window to ask from anywhere in the app.
 
-mindmirror runs on Macs with Apple silicon. A [Linux version](#linux) is coming. The checks run on Linux
-without a display.
+mindmirror runs on Macs with Apple silicon, and on [Linux](#linux) (x86_64) as a beta. Its checks run on
+Linux without a display.
 
 ## Build and run
 
@@ -55,12 +55,30 @@ runs the **Mac app** workflow, which makes the same kind of unsigned build and k
 
 ## Linux
 
-A Linux version is coming. There's no download yet.
+The Linux version is a beta. Nobody has tried it on a real desktop yet. It has only run on computers
+without a screen: installed on Ubuntu 20.04, 22.04 and 24.04, and opened on Fedora, Arch and openSUSE
+with another system's libraries. A real graphics card, a touchpad, typing that needs an input method
+(Hindi, Chinese, Japanese) and an agent that's signed in are all untried. If something doesn't work,
+please [open an issue](https://github.com/rajparekhinc/mindmirror-app/issues) and say which
+distribution and desktop you use.
 
-To try it early, build it yourself: `scripts/release-linux.sh` makes a `.deb` and a `.tar.gz` for
-64-bit Intel and AMD computers. It needs Docker. Hardly anyone has used it on a real desktop, so
-please [open an issue](https://github.com/rajparekhinc/mindmirror-app/issues) if something breaks,
-and say which distribution and desktop you use.
+Take one of these from the
+[latest release](https://github.com/rajparekhinc/mindmirror-app/releases/latest):
+
+- **Ubuntu, Debian, Mint, Pop!_OS**: `mindmirror-linux-x86_64.deb`. Open it to install it, or run
+  `sudo apt install ./mindmirror-linux-x86_64.deb`.
+- **Fedora, Arch, openSUSE and the rest**: `mindmirror-linux-x86_64.tar.gz`. Unpack it and run
+  `./install.sh` in it, which adds mindmirror to your apps menu, for you only. `README.txt` in it
+  lists the packages it needs.
+
+You need a 64-bit Intel or AMD computer and a distribution with glibc 2.31 or later (most since 2020:
+Ubuntu 20.04, Debian 11, Fedora 32). It works in Wayland and X11 sessions. What a Mac has in its menu bar
+(Settings, Licences, zoom, Quit) is in the menu button at the top right, and Ctrl stands in for ⌘.
+iCloud sync is only on a Mac, and so is updating from inside the app: on Linux, install the new
+download over the old one.
+
+To build both files yourself, run `scripts/release-linux.sh`. It needs Docker, and leaves them in
+`dist/`. Install what you built the same way as the downloads.
 
 ## Agents
 
