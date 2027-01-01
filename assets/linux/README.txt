@@ -10,7 +10,8 @@ To try it, open bin/mindmirror.
 To add it to your apps menu, run ./install.sh in a terminal. It installs for you only, in
 ~/.local, and needs no password. ./install.sh --remove takes it out again. Your notes stay.
 
-It needs a 64-bit Intel or AMD computer and a distribution from 2020 or later (glibc 2.31).
+It needs a 64-bit Intel or AMD computer and a distribution with glibc 2.31 or later (most since
+2020).
 Most desktops have the rest of what it uses. If the window doesn't open, install these:
 
   Fedora:    sudo dnf install libxkbcommon-x11 mesa-vulkan-drivers xdg-desktop-portal
